@@ -23,14 +23,17 @@ def decide(name, params, obs):
     return np.dot(features, params) > 0
 
 
-def rollout(seed, name, params=None, record=None):
+def rollout(seed, name, params=None, record=None, *, gaze=None):
     room = Room(seed)
     errors, requests, gains, hits = [], 0, 0., 0
     peak, recovered = 0., None
     for _ in range(LIMIT):
         obs, command = room.plan()
         request = decide(name, params, obs)
-        gain, seen = room.step(command, obs.turn, request)
+        turn = obs.turn
+        if gaze is not None:
+            turn = gaze(room.mu.copy(), room.pan, room.beacons.copy())
+        gain, seen = room.step(command, turn, request)
         requests += int(request)
         gains += gain
         hits += int(seen > 0)

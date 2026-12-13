@@ -17,6 +17,25 @@ versus **2.13** for the uncertainty trigger. Its mean position RMSE was
 **0.218 m** versus **0.128 m**. Choose the metric that matters for the task.
 A perfect sample score has a 95% Wilson interval of roughly 89–100%.
 
+### Does learning where to look help?
+
+We held capture timing fixed at every 12 steps and changed only the camera
+target. We searched 16 linear scoring rules on maps 0–7, then froze the
+best rule and compared it with aiming at the nearest mapped beacon. The
+rule uses estimated range, required rotation and predicted beacon coverage.
+It cannot see the true pose or which beacons are behind walls.
+
+| Camera target | Arrivals on maps 200–263 | Captures with detections | Mean position RMSE |
+|---|---:|---:|---:|
+| Nearest beacon | 64/64 | 200/256 | 13.39 cm |
+| Learned score | 64/64 | 206/256 | 13.40 cm |
+
+Six additional detections produced no clear tracking benefit. The paired
+95% bootstrap interval for the change in mean error spans −1.19 to +1.22 cm.
+This interval covers map variation for one fitted rule. Run
+`PYTHONPATH=src python -m argos_sensing.spatial.gaze` after setup to reproduce
+the [paired results](results/gaze/scores.json).
+
 ### Try the 3D environment
 
 From the repository root, using Python 3.12:
