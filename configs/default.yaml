@@ -1,0 +1,35 @@
+env:
+  arena_size: 20.0
+  n_landmarks: 4
+  max_steps: 80
+  success_radius: 1.5
+  step_size: 1.0
+  sense_cost: 0.05
+  crash_penalty: 2.0
+  success_bonus: 10.0
+  distance_shaping: 0.10
+  sense_budget: 20
+  odom_noise_std: 0.35
+  landmark_noise_std: 0.50
+  bias_prob: 0.10
+  bias_scale: 2.0
+  drop_prob: 0.05
+
+train:
+  policy: reinforce
+  seed: 0
+  steps: 15000
+  batch: 128
+  snapshot_every: 150
+
+reinforce:
+  lr_motion: 0.002
+  lr_sense: 0.005
+  baseline_decay: 0.98
+  update_every: 50
+  entropy_bonus: 0.01
+  gamma: 0.95
+  grad_clip: 5.0
+
+# Reference-only. Dataclass defaults in src/argos_sensing are the source
+# of truth; CLI flags override them.

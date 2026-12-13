@@ -1,7 +1,7 @@
 """Batched training + rollout driver.
 
 CLI:
-    python -m curiosity_sensing.train --policy reinforce --steps 20000 \
+    python -m argos_sensing.train --policy reinforce --steps 20000 \
         --run-id main
 
 Keeps the hot loop numpy-only. One step does, in order:

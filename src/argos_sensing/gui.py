@@ -68,7 +68,7 @@ def run_gui(seed: int = 0, steps_per_frame: int = 1) -> None:
     fig = plt.figure(figsize=(11, 7))
     if hasattr(fig.canvas, "manager") and fig.canvas.manager:
         try:
-            fig.canvas.manager.set_window_title("Curiosity Sensing — tuner")
+            fig.canvas.manager.set_window_title("Argos Sensing — tuner")
         except Exception:
             pass
 

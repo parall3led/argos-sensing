@@ -5,7 +5,7 @@ per-profile and aggregate stats: mean episode return, success rate, mean
 senses used per episode, mean final distance.
 
 Example:
-    python -m curiosity_sensing.evaluate --run-dir results/runs/main
+    python -m argos_sensing.evaluate --run-dir results/runs/main
 
 If the run directory contains a saved REINFORCE checkpoint (`policy.npz`),
 that policy is evaluated too. Otherwise only the baselines run — useful on

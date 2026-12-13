@@ -1,6 +1,6 @@
 """Auto-analyzer + durable cross-run log writer.
 
-Two layers (same pattern as curiosity-ecosystem):
+Two layers (same pattern as primordia-ecosystem):
   - Per-run `observations.md`: flags notable events found in metrics/events.
   - `results/learnings.md`: append-only log with a dated section per run.
 """
@@ -140,7 +140,7 @@ def write_run_observations(obs: RunObservations, run_dir: Path) -> Path:
 
 def append_to_learnings(obs: RunObservations, learnings_path: Path) -> None:
     header = (
-        "# Curiosity Sensing — Learnings Log\n"
+        "# Argos Sensing — Learnings Log\n"
         "\n"
         "Append-only log. Each run adds a dated section with what the metrics\n"
         "showed and any notable events the analyzer flagged. Hand-written\n"

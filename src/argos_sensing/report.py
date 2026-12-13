@@ -53,7 +53,7 @@ def generate(run_dir: Path) -> Path:
     mean_senses_all = sum(ep_senses) / n_ep if n_ep else 0.0
 
     lines = [
-        f"# Curiosity Sensing Report — {config['run_id']}",
+        f"# Argos Sensing Report — {config['run_id']}",
         "",
         f"- Policy: `{config.get('policy', '?')}`",
         f"- Seed: `{config['seed']}`",

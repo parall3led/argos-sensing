@@ -1,4 +1,4 @@
-# Curiosity Sensing
+# Argos Sensing
 
 ## Big question
 
@@ -68,7 +68,7 @@ Use fixed-rate and uncertainty-triggered policies as baselines. Measure error an
 ## Suggested repository shape
 
 ```text
-src/curiosity_sensing/
+src/argos_sensing/
   env.py
   sensors.py
   belief.py

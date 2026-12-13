@@ -1,0 +1,100 @@
+"""Smoke tests for the batched nav env + belief + baselines.
+
+These are intentionally lightweight — enough to catch shape / determinism
+regressions without duplicating the headline run.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from argos_sensing.env import BatchedNavEnv, EnvConfig
+from argos_sensing.belief import EKFBelief, BeliefConfig
+from argos_sensing.policies import (
+    FixedRateAgent, UncertaintyThresholdAgent, REINFORCEAgent,
+)
+from argos_sensing.train import FEATURE_DIM, _build_obs
+
+
+def _make_env(batch=8, seed=0):
+    rng = np.random.default_rng(seed)
+    cfg = EnvConfig(max_steps=20)
+    env = BatchedNavEnv(cfg, batch, rng)
+    belief = EKFBelief(batch)
+    belief.mu[:] = env.agent
+    return env, belief
+
+
+def test_env_step_shape_and_reward_sign():
+    env, belief = _make_env()
+    motion = np.zeros(env.B, dtype=np.int32)
+    sense = np.zeros(env.B, dtype=np.int32)
+    env.step(motion, sense)
+    assert env.last_reward.shape == (env.B,)
+    # Shaping should not produce absurd magnitudes on a single step.
+    assert np.all(np.abs(env.last_reward) < 15.0)
+
+
+def test_env_episodes_terminate_within_cap():
+    env, belief = _make_env(batch=4)
+    for _ in range(100):
+        motion = np.random.randint(0, 4, env.B)
+        sense = np.zeros(env.B, dtype=np.int32)
+        env.step(motion, sense)
+    # After 100 steps every world should have reset at least once.
+    assert (env.episode_id > 1).all()
+
+
+def test_env_is_deterministic_given_seed():
+    rng = np.random.default_rng(7)
+    e1 = BatchedNavEnv(EnvConfig(), 4, rng)
+    rng2 = np.random.default_rng(7)
+    e2 = BatchedNavEnv(EnvConfig(), 4, rng2)
+    assert np.allclose(e1.agent, e2.agent)
+    motion = np.array([0, 1, 2, 3], dtype=np.int32)
+    sense = np.array([0, 1, 0, 1], dtype=np.int32)
+    e1.step(motion, sense)
+    e2.step(motion, sense)
+    assert np.allclose(e1.agent, e2.agent)
+    assert np.allclose(e1.last_reward, e2.last_reward)
+
+
+def test_belief_shrinks_on_sense():
+    env, belief = _make_env(batch=4)
+    tr_before = belief.trace().copy()
+    # Predict without sensing — trace should grow.
+    belief.predict(env.last_odom, process_std=env.noise_profile[:, 0])
+    assert (belief.trace() >= tr_before - 1e-5).all()
+    # Now sense: pretend the reading matches landmark exactly.
+    env.sensed_this_step[:] = True
+    env.reading_landmark[:] = 0
+    env.reading = env.landmarks[np.arange(env.B), 0].copy()
+    tr_mid = belief.trace().copy()
+    lm_pos = env.landmarks[np.arange(env.B), env.reading_landmark]
+    belief.update_from_reading(env.sensed_this_step, lm_pos, env.reading,
+                                obs_std=env.noise_profile[:, 1])
+    assert (belief.trace() <= tr_mid + 1e-5).all()
+
+
+def test_baselines_run_and_produce_valid_actions():
+    env, belief = _make_env()
+    obs = _build_obs(env, belief)
+    for pol in (FixedRateAgent(env.B), UncertaintyThresholdAgent(env.B)):
+        m, s = pol.act(obs)
+        assert m.shape == (env.B,)
+        assert s.shape == (env.B,)
+        assert set(np.unique(m.tolist())).issubset({0, 1, 2, 3})
+        assert set(np.unique(s.tolist())).issubset({0, 1})
+
+
+def test_reinforce_act_and_update_do_not_crash():
+    env, belief = _make_env()
+    pol = REINFORCEAgent(FEATURE_DIM, env.B)
+    for _ in range(3):
+        obs = _build_obs(env, belief)
+        m, s = pol.act(obs)
+        env.step(m, s)
+        belief.predict(env.last_odom, process_std=env.noise_profile[:, 0])
+        pol.observe(obs, m, s, env.last_reward)
+    pol.update()
+    # Weights should no longer be exactly zero.
+    assert np.abs(pol.W_m).sum() + np.abs(pol.W_s).sum() > 0.0

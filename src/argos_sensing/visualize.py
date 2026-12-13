@@ -61,7 +61,7 @@ def plot_curves(run_dir: Path, out_path: Path | None = None) -> Path:
 
     step = _col(primary, "step", int)
     fig, axes = plt.subplots(2, 2, figsize=(11, 6.8), sharex=True)
-    fig.suptitle(f"Curiosity Sensing — {run_dir.name}", fontsize=12)
+    fig.suptitle(f"Argos Sensing — {run_dir.name}", fontsize=12)
 
     def _plot(ax, key, title, ylabel, color_primary):
         y = _col(primary, key)

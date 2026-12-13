@@ -1,6 +1,6 @@
 """Append-only JSONL event logger + summarizer.
 
-Design mirrors curiosity-ecosystem: one JSON object per line, one file per
+Design mirrors primordia-ecosystem: one JSON object per line, one file per
 run. Trivially greppable, easy to stream, no DB dependency.
 """
 from __future__ import annotations
