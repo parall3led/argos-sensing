@@ -240,6 +240,14 @@ def run(
     # Flush any remaining policy updates.
     pol.update()
 
+    # Save REINFORCE checkpoint if applicable.
+    if isinstance(pol, REINFORCEAgent):
+        np.savez(
+            run_dir / "policy.npz",
+            W_m=pol.W_m, b_m=pol.b_m, W_s=pol.W_s,
+            b_s=np.asarray(pol.b_s), baseline=np.asarray(pol.baseline),
+        )
+
     # Dump config, replay, and close event stream.
     (run_dir / "config.json").write_text(json.dumps({
         "seed": seed, "steps": steps, "batch": batch,
