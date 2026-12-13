@@ -2,17 +2,8 @@
 
 We keep a Gaussian belief `(mu, cov)` per world and update it with:
   - noisy odometry (predict step): mu += odom, cov += Q
-  - landmark observations (update step): since we model the reading as
-    `landmark_pos + v`, and `landmark_pos` is known (provided by the env /
-    policy wrapper), the measurement `z` is a direct observation of position
-    via `z - landmark_pos = -mu + v`. Equivalently we can treat the
-    reading itself as a noisy measurement of `agent_pos` after subtracting
-    the known landmark offset: `z_obs = landmark_pos - (reading - 0) = ...`
-    In practice we implement the classical Kalman update with H = I and
-    `z = landmark_pos - (reading - landmark_pos) = ...`.
-    See `update_from_reading` for the exact math.
-
-Compact enough that an episode of 80 steps across 256 worlds runs in a few ms.
+  - relative landmark readings L - position + noise, inverted using
+    the known landmark location L to give a position observation (H = I).
 """
 from __future__ import annotations
 
@@ -77,34 +68,11 @@ class EKFBelief:
         reading: np.ndarray,
         obs_std: np.ndarray | None = None,
     ) -> None:
-        """Given a landmark reading that aims to match `landmark_pos`, run a
-        Kalman update on position. Measurement model: `z = landmark_pos` and
-        the agent sees `z - agent_pos_offset` ≈ `landmark_pos + v`. We treat
-        the implied position estimate as `landmark_pos - (reading - agent_pos_est)`
-        — but since our reading model is `reading ≈ landmark_pos + v`, the
-        implied position measurement is just: agent is at `mu` relative to the
-        landmark offset. To keep this simple we model the sensor as giving a
-        direct noisy position estimate: `pos_meas = mu + (reading - landmark_pos)`
-        — which has mean the true agent position and variance equal to the
-        reading noise. That lets us apply a plain Kalman step with H = I.
-        """
-        idx = np.where(mask)[0]
-        if idx.size == 0:
+        """Correct sensed rows with the residual of L - reading against mu."""
+        idx = np.flatnonzero(mask)
+        if not idx.size:
             return
-        # Implied position measurement = landmark_pos is known; reading = landmark + v;
-        # so an estimator for agent position is: pos ≈ landmark_pos - (reading - landmark_pos)
-        # ... this double-counts. The clean formulation: the sensor noise applies to
-        # a signal whose mean is `landmark_pos`; we have no direct read of our own
-        # position, but we do have the belief mu. Treat the innovation as
-        # `(reading - landmark_pos)` noise applied to position, i.e. we shrink the
-        # cov toward the belief with gain determined by how noisy the sensor is.
-        # Concretely: if reading noise is small, trust the new estimate
-        # `pos_meas = landmark_pos - (reading - landmark_pos)`... ok, simplest working
-        # model: use pos_meas = mu - (reading - landmark_pos). High signal-to-noise
-        # pulls mu toward a cross-check from a landmark we can see.
-        innov = reading[idx] - landmark_pos[idx]  # should be ~zero with sensor noise
-        # The measurement is "pos = mu - innov". Use y = -innov as the correction term.
-        y = -innov  # (n, 2)
+        y = landmark_pos[idx] - reading[idx] - self.mu[idx]
         R = (
             (obs_std[idx] ** 2 if obs_std is not None else np.full(idx.size, self.cfg.obs_std ** 2, dtype=np.float32))
             .astype(np.float32)

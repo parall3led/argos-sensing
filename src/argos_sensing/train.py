@@ -51,7 +51,7 @@ def _build_obs(env: BatchedNavEnv, belief: EKFBelief) -> dict:
     size = np.float32(cfg.arena_size)
     budget_frac = (env.sense_remaining / max(1, cfg.sense_budget)).astype(np.float32)
     steps_frac = (env.steps / max(1, cfg.max_steps)).astype(np.float32)
-    # Reading relative to belief — zero if not sensed.
+    # Reading relative to agent — zero if not sensed.
     reading_rel = env.reading.copy()
     sensed_mask = env.sensed_this_step.astype(np.float32)
     reading_rel[~env.sensed_this_step] = 0.0
@@ -231,7 +231,7 @@ def run(
                     "belief_mu": belief.mu[0].copy(),
                     "belief_cov": belief.cov[0].copy(),
                     "sensed": bool(env.sensed_this_step[0]),
-                    "reading": env.reading[0].copy() if env.sensed_this_step[0] else None,
+                    "reading": (env.agent[0] + env.reading[0]) if env.sensed_this_step[0] else None,
                     "sense_remaining": int(env.sense_remaining[0]),
                     "reward": float(env.last_reward[0]),
                     "done_this_step": bool(finished[0]),

@@ -98,3 +98,15 @@ def test_reinforce_act_and_update_do_not_crash():
     pol.update()
     # Weights should no longer be exactly zero.
     assert np.abs(pol.W_m).sum() + np.abs(pol.W_s).sum() > 0.0
+
+
+def test_noiseless_landmark_corrects_wrong_position():
+    env, belief = _make_env()
+    env.cfg.bias_prob = env.cfg.drop_prob = 0
+    env.noise_profile[:, 1] = 0
+    env.step(np.ones(env.B, int), np.ones(env.B, int))
+    belief.mu[:] = -5
+    lm = env.landmarks[np.arange(env.B), env.reading_landmark]
+    belief.update_from_reading(env.sensed_this_step, lm, env.reading,
+                               obs_std=env.noise_profile[:, 1])
+    np.testing.assert_allclose(belief.mu, env.agent, atol=2e-5)

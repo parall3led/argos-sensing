@@ -26,7 +26,7 @@ class SensorConfig:
 
 def landmark_reading(agent_pos: np.ndarray, landmark_pos: np.ndarray) -> np.ndarray:
     """Noise-free landmark reading. Shape: broadcasts over leading dims."""
-    return landmark_pos - agent_pos + agent_pos  # == landmark_pos; keeps shape explicit
+    return landmark_pos - agent_pos
 
 
 def apply_sensor_noise(

@@ -249,7 +249,7 @@ def run_gui(seed: int = 0, steps_per_frame: int = 1) -> None:
         agent_marker.set_offsets(np.array([[env.agent[0, 1], env.agent[0, 0]]]))
         belief_marker.set_offsets(np.array([[belief.mu[0, 1], belief.mu[0, 0]]]))
         if env.sensed_this_step[0]:
-            sense_marker.set_offsets(np.array([[env.reading[0, 1], env.reading[0, 0]]]))
+            sense_marker.set_offsets((env.agent[:1] + env.reading[:1])[:, ::-1])
         else:
             sense_marker.set_offsets(np.empty((0, 2)))
         # Belief ellipse.

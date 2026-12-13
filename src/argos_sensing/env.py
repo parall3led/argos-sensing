@@ -216,7 +216,7 @@ class BatchedNavEnv:
             bias = np.zeros((idx.size, 2), dtype=np.float32)
             bias[np.arange(idx.size), axis] = bias_scale.astype(np.float32) * sign
             bias *= biased[:, None].astype(np.float32)
-            reading = chosen + lm_noise + bias
+            reading = chosen - self.agent[idx] + lm_noise + bias
             # Optional drop: throw out the reading entirely.
             drop = self.rng.random(idx.size) < self.cfg.drop_prob
             take = ~drop
