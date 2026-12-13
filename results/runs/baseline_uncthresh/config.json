@@ -1,0 +1,25 @@
+{
+  "seed": 0,
+  "steps": 6000,
+  "batch": 64,
+  "snapshot_every": 200,
+  "policy": "uncertainty_threshold",
+  "env": {
+    "arena_size": 20.0,
+    "n_landmarks": 4,
+    "max_steps": 80,
+    "success_radius": 1.5,
+    "step_size": 1.0,
+    "sense_cost": 0.05,
+    "crash_penalty": 2.0,
+    "success_bonus": 10.0,
+    "distance_shaping": 0.1,
+    "sense_budget": 20,
+    "odom_noise_std": 0.35,
+    "landmark_noise_std": 0.5,
+    "bias_prob": 0.1,
+    "bias_scale": 2.0,
+    "drop_prob": 0.05
+  },
+  "run_id": "baseline_uncthresh"
+}
