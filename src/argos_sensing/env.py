@@ -135,6 +135,8 @@ class BatchedNavEnv:
         self._reset_worlds(idx)
         # Automatic resets within step() must leave the final reward readable.
         self.last_reward.fill(0.0)
+        self.last_finished = np.zeros(self.B, dtype=bool)
+        self.finished_indices = np.empty(0, dtype=np.intp)
 
     def _reset_worlds(self, idx: np.ndarray) -> None:
         if idx.size == 0:
@@ -167,8 +169,8 @@ class BatchedNavEnv:
     def step(self, motion: np.ndarray, sense_bit: np.ndarray) -> np.ndarray:
         """Apply one environment step. `motion` is (B,) int in [0, 4),
         `sense_bit` is (B,) int in {0, 1}."""
-        motion = motion.astype(np.int32)
-        sense_bit = sense_bit.astype(np.int32)
+        motion = motion.astype(np.int32, copy=False)
+        sense_bit = sense_bit.astype(np.int32, copy=False)
 
         prev_dist = np.linalg.norm(self.agent - self.goal, axis=1)
 
@@ -185,8 +187,8 @@ class BatchedNavEnv:
         # Only apply the move for worlds still running; dead worlds just hold.
         act_mask = ~self.done
         true_delta = proposed - self.agent
-        true_delta[~act_mask] = 0.0
-        self.agent[act_mask] = proposed[act_mask]
+        true_delta[self.done] = 0.0
+        np.copyto(self.agent, proposed, where=act_mask[:, None])
 
         # Noisy odometry delta: policy sees this (not the true delta).
         odom_std = self.noise_profile[:, 0:1]
@@ -248,8 +250,10 @@ class BatchedNavEnv:
         new_done = (success | timeout) & act_mask
         self.success = self.success | (success & act_mask)
         # Emit end-of-episode events before we overwrite.
-        if new_done.any() and self.event_sink is not None:
-            for b in np.where(new_done)[0]:
+        self.last_finished = new_done
+        finished = self.finished_indices = np.flatnonzero(new_done)
+        if finished.size and self.event_sink is not None:
+            for b in finished:
                 self.event_sink(
                     self._global_step, "episode_end",
                     world=int(b),
@@ -265,8 +269,8 @@ class BatchedNavEnv:
         self.done = self.done | new_done
 
         # Auto-reset finished worlds so the batch stays full.
-        if new_done.any():
-            self._reset_worlds(np.where(new_done)[0])
+        if finished.size:
+            self._reset_worlds(finished)
 
         self._global_step += 1
         return reward  # transition reward, independent of auto-reset state

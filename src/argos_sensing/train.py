@@ -147,7 +147,7 @@ def run(
             "step", "mean_err", "mean_belief_err", "mean_sensing_rate",
             "success_rate", "mean_return", "episodes_done", "steps_per_sec",
         ])
-        sense_window: list[float] = []
+        sense_window = deque(maxlen=500)
         episodes_done = 0
         last_wall = time.time()
         last_step_for_rate = 0
@@ -156,10 +156,8 @@ def run(
             obs = _build_obs(env, belief)
             motion, sense = pol.act(obs)
             # Step env; this may reset some worlds internally.
-            prev_episode_id = env.episode_id.copy()
             reward = env.step(motion, sense)
-            # Any world whose episode_id changed finished this step.
-            finished = env.episode_id != prev_episode_id
+            finished = env.last_finished
             # Predict + update belief for all worlds first (using this step's odom).
             # For worlds that just reset, re-anchor the belief to the new true pos.
             belief.predict(env.last_odom, process_std=env.noise_profile[:, 0])
@@ -172,8 +170,8 @@ def run(
                     env.sensed_this_step, lm_pos, env.reading,
                     obs_std=env.noise_profile[:, 1],
                 )
-            if finished.any():
-                idx = np.where(finished)[0]
+            if env.finished_indices.size:
+                idx = env.finished_indices
                 belief.reset(idx, mu_init=env.agent[idx])
                 pol.reset(idx)
                 episodes_done += idx.size
@@ -182,9 +180,7 @@ def run(
             pol.observe(obs, motion, sense, reward)
 
             # Running tallies (ring windows).
-            sense_window.append(float(sense.mean()))
-            if len(sense_window) > 500:
-                sense_window.pop(0)
+            sense_window.append(np.count_nonzero(sense) / batch)
 
             if t % snapshot_every == 0 or t == steps - 1:
                 # Compute metrics summary.
