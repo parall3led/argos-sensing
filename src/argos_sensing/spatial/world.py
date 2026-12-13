@@ -25,9 +25,13 @@ def unit(x):
 
 
 class Room:
-    def __init__(self, seed):
+    def __init__(self, seed, memory=None, noise_seed=None):
+        self.memory = memory
         layout, imu, camera = [np.random.default_rng(s) for s in
                                np.random.SeedSequence(seed).spawn(3)]
+        if noise_seed is not None:
+            imu, camera = [np.random.default_rng(s) for s in
+                           np.random.SeedSequence(noise_seed).spawn(2)]
         doors = layout.uniform(1.5, 4.5, 2)
         self.route = np.array([(x+dx, y) for x, y in zip([4, 8], doors)
                                for dx in (-.6, .6)] + [(11., 3.)])
@@ -131,6 +135,8 @@ class Room:
         target = vectors[np.argmin(np.linalg.norm(vectors, axis=1))]
         turn = np.arctan2(target[1], target[0]) - self.pan
         turn = np.arctan2(np.sin(turn), np.cos(turn))
+        if self.memory is not None:
+            turn = self.memory.turn(self.mu, self.pan, turn)
         obs = Observation(self.t, self.left, np.sqrt(self.cov[0, 0]),
                           np.linalg.norm(diff), turn, self.since)
         return obs, diff / max(DT, obs.distance)
@@ -142,7 +148,10 @@ class Room:
         self.pan += np.clip(pan_delta, -.7, .7)
         speed = min(1., (17-self.travel)/DT)
         self.move(unit(velocity)*min(speed, np.linalg.norm(velocity)))
-        hits = self.capture() if request and self.left else []
+        paid = bool(request and self.left)
+        hits = self.capture() if paid else []
         gain = self.correct(hits)
+        if self.memory is not None:
+            self.memory.observe(self.mu, self.pan, len(hits) if paid else None)
         self.t += 1
         return gain, len(hits)

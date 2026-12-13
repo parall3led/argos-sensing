@@ -1,0 +1,47 @@
+{
+  "baseline": {
+    "success": 1.0,
+    "requests": 8.75,
+    "rmse": 0.06709135568660946,
+    "information": 10.029620352742167,
+    "distance": 10.360042660520167,
+    "steps": 41.46875,
+    "wilson95": [
+      0.8928172849426366,
+      1.0
+    ],
+    "drifted": 0,
+    "recovered": 0,
+    "mean_hits": 7.34375
+  },
+  "fresh": {
+    "success": 1.0,
+    "requests": 8.75,
+    "rmse": 0.06709135568660946,
+    "information": 10.029620352742167,
+    "distance": 10.360042660520167,
+    "steps": 41.46875,
+    "wilson95": [
+      0.8928172849426366,
+      1.0
+    ],
+    "drifted": 0,
+    "recovered": 0,
+    "mean_hits": 7.34375
+  },
+  "retained": {
+    "success": 1.0,
+    "requests": 8.75,
+    "rmse": 0.0674296280728234,
+    "information": 10.008385623498178,
+    "distance": 10.360615359386424,
+    "steps": 41.46875,
+    "wilson95": [
+      0.8928172849426366,
+      1.0
+    ],
+    "drifted": 0,
+    "recovered": 0,
+    "mean_hits": 7.3125
+  }
+}

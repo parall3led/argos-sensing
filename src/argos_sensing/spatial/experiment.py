@@ -23,8 +23,8 @@ def decide(name, params, obs):
     return np.dot(features, params) > 0
 
 
-def rollout(seed, name, params=None, record=None):
-    room = Room(seed)
+def rollout(seed, name, params=None, record=None, *, memory=None, noise_seed=None):
+    room = Room(seed, memory=memory, noise_seed=noise_seed)
     errors, requests, gains, hits = [], 0, 0., 0
     peak, recovered = 0., None
     for _ in range(LIMIT):

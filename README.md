@@ -3,6 +3,30 @@
 When is a camera image worth the cost? Argos compares sensing schedules in a
 **3D indoor MuJoCo simulator** and a [2D NumPy baseline](#2d-navigation).
 
+![Estimated navigation route and remembered camera outcomes](results/spatial/memory.png)
+
+### Spatial memory
+
+The optional `SpatialMemory` stores estimated visits and paid camera outcomes
+in 1 m cells with eight heading sectors. A majority of misses in the proposed
+sector triggers a search for a better nearby bearing. The planner never sees
+the true robot position. Pass the same memory to `Room` on revisits to one
+layout, or persist it with `memory.save(path)` and `SpatialMemory.load(path)`.
+Use a separate memory for each map.
+
+[Repeated traversal results](results/spatial/revisit.json) compare no memory,
+empty memory and three prior paid surveys. Each evaluation uses fresh sensor
+noise shared across conditions. All three reached 32 of 32 goals. Retaining
+views yielded 7.31 successful captures per run versus 7.34 without memory.
+There was no measurable advantage on this route. The map above shows visit
+density over four passes and camera headings on the last pass.
+
+```sh
+export PYTHONPATH=src
+python -m argos_sensing.spatial.revisit
+python -m argos_sensing.spatial.atlas
+```
+
 ![Map 100 with true and estimated paths alongside the simulated camera](results/spatial/indoor.gif)
 
 The robot crosses three rooms on inertial estimates. A paid capture can
