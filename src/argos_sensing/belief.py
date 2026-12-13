@@ -79,6 +79,16 @@ class EKFBelief:
         )
         # S = cov + R*I; K = cov @ S^{-1}; mu += K y; cov = (I - K) cov
         cov = self.cov[idx]
+        # Isotropic initialization and scalar noise preserve P = pI.
+        # Keep the dense inverse's operation order for seeded comparisons.
+        p = cov[:, 0, 0]
+        if (np.array_equal(p, cov[:, 1, 1]) and
+                not cov[:, 0, 1].any() and not cov[:, 1, 0].any()):
+            s = p + R
+            gain = p * (s / np.maximum(s * s, 1e-8))
+            self.mu[idx] += gain[:, None] * y
+            self.cov[idx, 0, 0] = self.cov[idx, 1, 1] = (1 - gain) * p
+            return
         # Build S per world.
         S = cov.copy()
         S[:, 0, 0] += R

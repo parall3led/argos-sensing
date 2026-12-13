@@ -141,3 +141,15 @@ def test_terminal_blocks_future_rewards_and_empty_budget_blocks_sense_gradient()
     pol.update()
     assert np.isclose(pol.baseline, 1 - pol.cfg.baseline_decay)
     assert pol.b_s == -1 and not pol.W_s.any()
+
+
+def test_kalman_gain_for_scalar_and_dense_covariance():
+    _, b = _make_env(1)
+    for cov in (np.eye(2), np.array([[2., .2], [.2, 1.]])):
+        b.cov[:] = cov
+        b.mu[:] = 0
+        gain = cov @ np.linalg.inv(cov + np.eye(2) * .25)
+        b.update_from_reading(np.array([True]), np.ones((1, 2)),
+                              np.zeros((1, 2)), obs_std=np.array([.5]))
+        np.testing.assert_allclose(b.mu[0], gain @ np.ones(2), atol=1e-6)
+        np.testing.assert_allclose(b.cov[0], (np.eye(2) - gain) @ cov, atol=1e-6)

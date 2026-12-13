@@ -53,8 +53,6 @@ def _build_obs(env: BatchedNavEnv, belief: EKFBelief, covariance="legacy") -> di
     budget_frac = (env.sense_remaining / max(1, cfg.sense_budget)).astype(np.float32)
     steps_frac = (env.steps / max(1, cfg.max_steps)).astype(np.float32)
     # Unsensed readings are already zeroed by the environment.
-    sensed_mask = env.sensed_this_step.astype(np.float32)
-    reading_rel_x, reading_rel_y = (env.reading / size).T
     cov_tr = belief.trace()
     trace_feature = cov_tr / 10.0
     if covariance == "legacy":
@@ -70,20 +68,16 @@ def _build_obs(env: BatchedNavEnv, belief: EKFBelief, covariance="legacy") -> di
     d_goal = (env.goal - belief.mu).astype(np.float32)
     d_mag = np.linalg.norm(d_goal, axis=1) / size
 
-    features = np.stack([
-        env.last_odom[:, 0] / size,
-        env.last_odom[:, 1] / size,
-        sensed_mask,
-        reading_rel_x,
-        reading_rel_y,
-        budget_frac,
-        trace_feature,
-        scale,
-        d_goal[:, 0] / size,
-        d_goal[:, 1] / size,
-        d_mag,
-        steps_frac,
-    ], axis=1).astype(np.float32)
+    features = np.empty((env.B, FEATURE_DIM), dtype=np.float32)
+    features[:, :2] = env.last_odom / size
+    features[:, 2] = env.sensed_this_step
+    features[:, 3:5] = env.reading / size
+    features[:, 5] = budget_frac
+    features[:, 6] = trace_feature
+    features[:, 7] = scale
+    features[:, 8:10] = d_goal / size
+    features[:, 10] = d_mag
+    features[:, 11] = steps_frac
 
     return {
         "features": features,
