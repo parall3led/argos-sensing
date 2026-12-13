@@ -26,7 +26,21 @@ Transition, cost, and diagnostics
 Training loop ──→ evaluation suite ──→ replay and plots
 ```
 
-Keep the environment API independent of the training algorithm. A minimal Python implementation can use Gymnasium-style `reset` and `step` methods, NumPy for simulation, and a small PyTorch policy. Save experiment configuration, random seeds, checkpoints, and episode metrics so results can be reproduced. Add a browser replay later, with ground truth, estimate, uncertainty, and sensor events on a shared timeline.
+Throughput is a primary design constraint because learning needs many repeated trials. Keep the environment API independent of the learning algorithm and implement the first 2D dynamics as batched NumPy arrays. Keep rendering and detailed logs out of the training path. Run many independent worlds per process, use small policies, and record compact metrics at intervals. Save seeds and checkpoints so a run can resume. Add a browser replay as a separate reader of saved episodes.
+
+```text
+Vectorized worlds → batched observations → policy inference
+        ↑                                      ↓
+        └──── batched transitions and rewards ← actions
+                           ↓
+                 rollout buffer / learner
+                           ↓
+             checkpoint + compact metrics
+                           ↓
+               held-out evaluation + replay
+```
+
+Start with a simple batched actor-critic and PPO as a practical baseline. Before tuning the algorithm, measure environment steps per second and policy updates per second. If actions are discrete and the state is compact, compare a contextual or tabular bandit for sensing decisions, or a model-based planner using the known simulator. These can establish whether deep RL is buying anything. Introduce recurrence only when tests show that observations need memory. Keep high-fidelity sensor models as optional slower evaluation tiers, not part of every early training episode.
 
 ## Growth path
 
@@ -36,6 +50,8 @@ Keep the environment API independent of the training algorithm. A minimal Python
 4. **Recorded data** — build an offline replay adapter for IMU and visual-inertial logs. Separate replay evaluation from live device control.
 5. **Hardware experiments** — expose a narrow action interface for sensing cadence or safe motion choices on a robot, with a conventional estimator retained as a baseline and fallback.
 6. **Generalization research** — train across many sensor profiles and environments, then test on held-out noise patterns and hardware.
+
+At every stage preserve a fast inner loop. Use a cheap training model, periodic richer evaluation, and held-out scenarios. Profile before parallelizing further. Add vectorized native code or a compiled simulator only if profiling shows simulation dominates policy learning.
 
 ## Research questions
 
@@ -65,4 +81,4 @@ tests/
 results/
 ```
 
-Start with the environment and baselines before choosing a sophisticated RL method. A small PPO or recurrent PPO policy is enough to test the central idea. Keep algorithms replaceable so later work can compare model-based and model-free approaches.
+Track environment steps per second, time to a target score, and evaluation score per unit wall time. Save periodic checkpoints and allow training to resume. Start with a simple baseline and batched PPO. Favor a simpler method when it reaches the same result faster. Keep algorithms replaceable so later work can compare model-based and model-free approaches.
