@@ -1,5 +1,42 @@
 # Argos Sensing
 
+When is a camera image worth the cost? Argos compares sensing schedules in a
+**3D indoor MuJoCo simulator** and a [2D NumPy baseline](#2d-navigation).
+
+![Map 100 with true and estimated paths alongside the simulated camera](results/spatial/indoor.gif)
+
+The robot crosses three rooms on inertial estimates. A paid capture can
+correct drift when a mapped beacon is visible. The white lines indicate the
+camera's field of view. The preview is for observers only.
+
+![Goal success, camera use and position error across 32 unseen layouts](results/spatial/comparison.png)
+
+On these 32 layouts, fixed, uncertainty-triggered and learned sensing each
+reached the goal 32 times. The learned schedule averaged **1.16 captures**
+versus **2.13** for the uncertainty trigger. Its mean position RMSE was
+**0.218 m** versus **0.128 m**. Choose the metric that matters for the task.
+A perfect sample score has a 95% Wilson interval of roughly 89–100%.
+
+### Try the 3D environment
+
+From the repository root, using Python 3.12:
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-spatial.txt
+PYTHONPATH=src python -m argos_sensing.spatial.viewer
+```
+
+Drive with **W/S**, strafe with **A/D**, pan with the **arrow keys** and
+spend a capture with **Space**. **V** toggles the range image. **R** resets,
+**N** changes maps and **Q** exits. The interactive viewer allows free
+previews, so manual runs are excluded from the benchmark.
+
+[Experiment design and reproduction](SPATIAL.md) · [All 160 trials](results/spatial/experiment.json)
+
+## 2D navigation
+
 A compact partially observed 2D navigation env built to study **when an agent
 should spend its sensing budget**. Vectorized NumPy-only world, EKF belief
 tracker, three interchangeable policies (two rule-based baselines + a

@@ -1,0 +1,109 @@
+"""Tune schedules on validation maps, then freeze and evaluate on unseen maps."""
+import argparse
+import json
+from pathlib import Path
+import numpy as np
+
+from .world import Room, BUDGET, LIMIT
+
+
+def decide(name, params, obs):
+    if not obs.remaining or name == "never":
+        return False
+    if name == "always":
+        return True
+    if name == "fixed":
+        return obs.step % params == 0
+    if name == "threshold":
+        return obs.sigma >= params
+    if name != "learned":
+        raise ValueError(name)
+    features = [1, min(obs.sigma*10, 3), abs(obs.turn)/np.pi,
+                obs.remaining/BUDGET, min(obs.since/10, 2), min(obs.distance/4, 1)]
+    return np.dot(features, params) > 0
+
+
+def rollout(seed, name, params=None, record=None):
+    room = Room(seed)
+    errors, requests, gains, hits = [], 0, 0., 0
+    peak, recovered = 0., None
+    for _ in range(LIMIT):
+        obs, command = room.plan()
+        request = decide(name, params, obs)
+        gain, seen = room.step(command, obs.turn, request)
+        requests += int(request)
+        gains += gain
+        hits += int(seen > 0)
+        error = float(np.linalg.norm(room.mu-room.data.qpos))
+        errors.append(error)
+        if error > .35 and peak == 0:
+            peak = room.t
+        if peak and recovered is None and error < .15:
+            recovered = room.t-peak
+        if record:
+            record(room, request, seen)
+        # Only the evaluator observes true arrival and error.
+        success = np.linalg.norm(room.data.qpos-room.route[-1]) < .38
+        if success or room.travel >= 17-1e-8:
+            break
+    return dict(seed=seed, success=int(success), requests=requests, hits=hits,
+                rmse=float(np.sqrt(np.mean(np.square(errors)))), information=gains,
+                distance=float(room.travel), steps=room.t, drifted=bool(peak),
+                recovery_steps=recovered)
+
+
+def score(rows):
+    return float(np.mean([r["success"] - .02*r["requests"] - .003*r["steps"]
+                          + .004*r["information"] for r in rows]))
+
+
+def tune():
+    rng = np.random.default_rng(2026)
+    def evaluate(name, params, seeds):
+        return score([rollout(i, name, params) for i in seeds])
+    # Population search over a linear request policy. No pose labels as features.
+    mean, spread = np.zeros(6), np.ones(6)
+    candidates = []
+    for generation in range(4):
+        population = rng.normal(mean, spread, (10, 6))
+        seeds = range(4*generation, 4*generation+4)
+        fitness = [evaluate("learned", w, seeds) for w in population]
+        elite = population[np.argsort(fitness)[-3:]]
+        mean, spread = elite.mean(0), elite.std(0)+.12
+        candidates.append(elite[-1].tolist())
+    params = {"always": None, "never": None}
+    for name, choices in [("fixed", [3, 5, 8, 12]),
+                          ("threshold", [.04, .08, .12, .2]), ("learned", candidates)]:
+        params[name] = max(choices, key=lambda p: evaluate(name, p, range(40, 48)))
+    return params
+
+
+def summarize(rows):
+    n = len(rows)
+    p = sum(r["success"] for r in rows)/n
+    z = 1.96
+    center = (p + z*z/(2*n))/(1+z*z/n)
+    width = z*np.sqrt(p*(1-p)/n+z*z/(4*n*n))/(1+z*z/n)
+    result = {key: float(np.mean([r[key] for r in rows]))
+              for key in ("success", "requests", "rmse", "information", "distance", "steps")}
+    result["wilson95"] = [max(0., center-width), min(1., center+width)]
+    result["drifted"] = sum(r["drifted"] for r in rows)
+    result["recovered"] = sum(r["recovery_steps"] is not None for r in rows)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", type=Path, default=Path("results/spatial"))
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    params = tune()
+    rows = {k: [rollout(i, k, p) for i in range(100, 132)] for k, p in params.items()}
+    summary = {k: summarize(v) for k, v in rows.items()}
+    (args.out/"experiment.json").write_text(json.dumps(
+        dict(params=params, summary=summary, trials=rows), indent=2)+"\n")
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

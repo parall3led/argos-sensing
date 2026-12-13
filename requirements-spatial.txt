@@ -1,0 +1,3 @@
+-r requirements.txt
+mujoco==4.1.0
+Pillow>=10.4
