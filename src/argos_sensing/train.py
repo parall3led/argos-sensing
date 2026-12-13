@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import deque
 import json
 import time
 from dataclasses import asdict
@@ -46,19 +47,26 @@ from .policies import (
 FEATURE_DIM = 12
 
 
-def _build_obs(env: BatchedNavEnv, belief: EKFBelief) -> dict:
+def _build_obs(env: BatchedNavEnv, belief: EKFBelief, covariance="legacy") -> dict:
     cfg = env.cfg
     size = np.float32(cfg.arena_size)
     budget_frac = (env.sense_remaining / max(1, cfg.sense_budget)).astype(np.float32)
     steps_frac = (env.steps / max(1, cfg.max_steps)).astype(np.float32)
-    # Reading relative to agent — zero if not sensed.
-    reading_rel = env.reading.copy()
+    # Unsensed readings are already zeroed by the environment.
     sensed_mask = env.sensed_this_step.astype(np.float32)
-    reading_rel[~env.sensed_this_step] = 0.0
-    reading_rel_x = reading_rel[:, 0] / size
-    reading_rel_y = reading_rel[:, 1] / size
+    reading_rel_x, reading_rel_y = (env.reading / size).T
     cov_tr = belief.trace()
-    cov_sqrt = np.sqrt(np.maximum(cov_tr * 0.5, 1e-8))
+    trace_feature = cov_tr / 10.0
+    if covariance == "legacy":
+        scale = np.sqrt(np.maximum(cov_tr * 0.5, 1e-8)) / 5.0
+    elif covariance == "logdet":
+        c = belief.cov
+        det = c[:, 0, 0] * c[:, 1, 1] - c[:, 0, 1] * c[:, 1, 0]
+        scale = np.log(np.maximum(det, 1e-12)) / 10.0
+    elif covariance == "masked":
+        trace_feature = scale = np.zeros_like(cov_tr)
+    else:
+        raise ValueError(covariance)
     d_goal = (env.goal - belief.mu).astype(np.float32)
     d_mag = np.linalg.norm(d_goal, axis=1) / size
 
@@ -69,8 +77,8 @@ def _build_obs(env: BatchedNavEnv, belief: EKFBelief) -> dict:
         reading_rel_x,
         reading_rel_y,
         budget_frac,
-        cov_tr / 10.0,
-        cov_sqrt / 5.0,
+        trace_feature,
+        scale,
         d_goal[:, 0] / size,
         d_goal[:, 1] / size,
         d_mag,
@@ -125,10 +133,15 @@ def run(
     policy_seed = seed + 11
     pol = _make_policy(policy, batch, policy_seed)
 
-    event_sink = None
-    if log_events:
-        event_sink = JsonlEventLogger(run_dir / "events.jsonl")
-        env.event_sink = event_sink
+    event_sink = JsonlEventLogger(run_dir / "events.jsonl") if log_events else None
+    recent = deque(maxlen=500)
+
+    def record(step, kind, **event):
+        recent.append((event["success"], event["episode_return"]))
+        if event_sink:
+            event_sink(step, kind, **event)
+
+    env.event_sink = record
 
     # Capture replay for a single world (world 0). We save sequential frames.
     replay = {"frames": []}
@@ -140,22 +153,17 @@ def run(
             "step", "mean_err", "mean_belief_err", "mean_sensing_rate",
             "success_rate", "mean_return", "episodes_done", "steps_per_sec",
         ])
-        episode_returns_window: list[float] = []
-        success_window: list[bool] = []
         sense_window: list[float] = []
         episodes_done = 0
         last_wall = time.time()
         last_step_for_rate = 0
-
-        # Buffers across steps for computing rolling episode stats from events.
-        last_event_idx = 0
 
         for t in range(steps):
             obs = _build_obs(env, belief)
             motion, sense = pol.act(obs)
             # Step env; this may reset some worlds internally.
             prev_episode_id = env.episode_id.copy()
-            env.step(motion, sense)
+            reward = env.step(motion, sense)
             # Any world whose episode_id changed finished this step.
             finished = env.episode_id != prev_episode_id
             # Predict + update belief for all worlds first (using this step's odom).
@@ -176,23 +184,13 @@ def run(
                 pol.reset(idx)
                 episodes_done += idx.size
             # Hand reward back to the policy.
-            pol.observe(obs, motion, sense, env.last_reward)
+            obs["finished"] = finished
+            pol.observe(obs, motion, sense, reward)
 
             # Running tallies (ring windows).
             sense_window.append(float(sense.mean()))
             if len(sense_window) > 500:
                 sense_window.pop(0)
-
-            # Pull any just-ended episode events to compute rolling stats.
-            # For simplicity we use env.last_reward + env.episode_return via the
-            # event sink buffer below; but we can just query env for the ones
-            # that finished this step.
-            if finished.any():
-                idx = np.where(finished)[0]
-                # The pre-reset episode_return was emitted to the event sink;
-                # we also cache it here for quick in-memory stats.
-                for _ in idx:
-                    pass  # events already captured by sink
 
             if t % snapshot_every == 0 or t == steps - 1:
                 # Compute metrics summary.
@@ -206,13 +204,7 @@ def run(
                     np.linalg.norm(belief.mu - env.agent, axis=1).mean()
                 )
                 sens_rate = float(np.mean(sense_window)) if sense_window else 0.0
-                # Pull recent episode stats from the event log buffer using the
-                # sink's rolling in-memory state is awkward — instead compute on
-                # the fly from the last `k` events written to disk is slow. We
-                # keep a cheap in-memory ring instead by sniffing finished mask
-                # at each step. Fallback: sample from events.jsonl at snapshot
-                # time.
-                succ_rate, ret_mean = _recent_episode_stats(run_dir / "events.jsonl", window=500)
+                succ_rate, ret_mean = np.mean(recent, axis=0) if recent else (0., 0.)
                 writer.writerow([
                     t, f"{mean_err:.4f}", f"{belief_err:.4f}",
                     f"{sens_rate:.4f}", f"{succ_rate:.4f}",
@@ -233,7 +225,7 @@ def run(
                     "sensed": bool(env.sensed_this_step[0]),
                     "reading": (env.agent[0] + env.reading[0]) if env.sensed_this_step[0] else None,
                     "sense_remaining": int(env.sense_remaining[0]),
-                    "reward": float(env.last_reward[0]),
+                    "reward": float(reward[0]),
                     "done_this_step": bool(finished[0]),
                 })
 
@@ -262,34 +254,6 @@ def run(
         event_sink.close()
 
     return run_dir
-
-
-def _recent_episode_stats(path: Path, window: int = 500) -> tuple[float, float]:
-    """Read tail of events.jsonl to compute recent episode success + return.
-    Cheap because the file is small and we touch it once per snapshot."""
-    if not path.exists():
-        return 0.0, 0.0
-    try:
-        with path.open() as fh:
-            lines = fh.readlines()
-    except OSError:
-        return 0.0, 0.0
-    episodes: list[dict] = []
-    for line in reversed(lines):
-        try:
-            obj = json.loads(line)
-        except Exception:
-            continue
-        if obj.get("kind") != "episode_end":
-            continue
-        episodes.append(obj)
-        if len(episodes) >= window:
-            break
-    if not episodes:
-        return 0.0, 0.0
-    succ = sum(1 for e in episodes if e.get("success")) / len(episodes)
-    ret = sum(float(e.get("episode_return", 0.0)) for e in episodes) / len(episodes)
-    return succ, ret
 
 
 def _save_replay(path: Path, frames: list[dict]) -> None:

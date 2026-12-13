@@ -110,3 +110,34 @@ def test_noiseless_landmark_corrects_wrong_position():
     belief.update_from_reading(env.sensed_this_step, lm, env.reading,
                                obs_std=env.noise_profile[:, 1])
     np.testing.assert_allclose(belief.mu, env.agent, atol=2e-5)
+
+
+def test_step_returns_terminal_reward():
+    env = BatchedNavEnv(EnvConfig(max_steps=1), 4, np.random.default_rng(2))
+    logged = []
+    env.event_sink = lambda step, kind, **e: logged.append(e["episode_return"])
+    reward = env.step(np.ones(4, int), np.ones(4, int))
+    np.testing.assert_allclose(reward, logged)
+
+
+def test_covariance_modes():
+    env, belief = _make_env()
+    belief.cov[:] = [[2, .3], [.3, 1]]
+    obs = _build_obs(env, belief, "logdet")["features"]
+    np.testing.assert_allclose(obs[:, 6], .3)
+    np.testing.assert_allclose(obs[:, 7], np.linalg.slogdet(belief.cov)[1] / 10)
+    assert not _build_obs(env, belief, "masked")["features"][:, 6:8].any()
+
+
+def test_terminal_blocks_future_rewards_and_empty_budget_blocks_sense_gradient():
+    env, belief = _make_env()
+    env.sense_remaining[:] = 0
+    pol = REINFORCEAgent(FEATURE_DIM, env.B)
+    pol.cfg.gamma = 1
+    obs = _build_obs(env, belief)
+    obs["finished"] = np.ones(env.B, bool)
+    for r in (0., 2.):
+        pol.observe(obs, *pol.act(obs), np.full(env.B, r))
+    pol.update()
+    assert np.isclose(pol.baseline, 1 - pol.cfg.baseline_decay)
+    assert pol.b_s == -1 and not pol.W_s.any()

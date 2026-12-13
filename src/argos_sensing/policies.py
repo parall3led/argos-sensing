@@ -139,11 +139,11 @@ class UncertaintyThresholdAgent(BasePolicy):
 
 @dataclass
 class REINFORCEConfig:
-    lr_motion: float = 2e-3
+    lr_motion: float = 3.0
     lr_sense: float = 5e-3
     baseline_decay: float = 0.98
     update_every: int = 50     # steps
-    entropy_bonus: float = 0.01
+    entropy_bonus: float = 0.0
     gamma: float = 0.95        # discount — small to stabilize credit assignment
     grad_clip: float = 5.0
 
@@ -178,6 +178,7 @@ class REINFORCEAgent(BasePolicy):
         self._obs: list[np.ndarray] = []
         self._motion: list[np.ndarray] = []
         self._sense: list[np.ndarray] = []
+        self._finished = []
         self._reward: list[np.ndarray] = []
         self._steps_since_update = 0
 
@@ -213,6 +214,7 @@ class REINFORCEAgent(BasePolicy):
         self._obs.append(obs["features"].copy())
         self._motion.append(motion.copy())
         self._sense.append(sense.copy())
+        self._finished.append(obs.get("finished"))
         self._reward.append(reward.copy())
         self._steps_since_update += 1
         if self._steps_since_update >= self.cfg.update_every:
@@ -233,6 +235,8 @@ class REINFORCEAgent(BasePolicy):
         rew_t = np.stack(self._reward, axis=0)  # (T, B)
         running = np.zeros(B, dtype=np.float32)
         for t in range(T - 1, -1, -1):
+            if self._finished[t] is not None:
+                running[self._finished[t]] = 0
             running = rew_t[t] + self.cfg.gamma * running
             R[t] = running
         returns = R.reshape(-1)                              # (T*B,)
@@ -251,7 +255,7 @@ class REINFORCEAgent(BasePolicy):
         grad_logits_m = (onehot_m - pm) * adv[:, None]
         # Entropy regularization: encourage uniform under low signal.
         logp = np.log(np.maximum(pm, 1e-8))
-        ent_grad = -(logp + 1.0) * pm
+        ent_grad = pm * ((pm * logp).sum(axis=1, keepdims=True) - logp)
         grad_logits_m += self.cfg.entropy_bonus * ent_grad
         gW_m = grad_logits_m.T @ obs / max(1, obs.shape[0])
         gb_m = grad_logits_m.sum(axis=0) / max(1, obs.shape[0])
@@ -260,6 +264,7 @@ class REINFORCEAgent(BasePolicy):
         ps = self._sense_prob(obs)
         # d/dlogit log p(a) = (a - ps)
         grad_logit_s = (sense.astype(np.float32) - ps) * adv
+        grad_logit_s *= obs[:, 5] > 0  # budget fraction before action
         gW_s = (grad_logit_s[:, None] * obs).sum(axis=0) / max(1, obs.shape[0])
         gb_s = float(grad_logit_s.sum() / max(1, obs.shape[0]))
 
@@ -281,5 +286,8 @@ class REINFORCEAgent(BasePolicy):
         self._obs.clear()
         self._motion.clear()
         self._sense.clear()
+        self.last_gradient = float(np.linalg.norm(gW_m))
+        self.last_entropy = float(-(pm * logp).sum() / len(pm))
+        self._finished.clear()
         self._reward.clear()
         self._steps_since_update = 0

@@ -23,11 +23,11 @@ train:
   snapshot_every: 150
 
 reinforce:
-  lr_motion: 0.002
+  lr_motion: 3.0
   lr_sense: 0.005
   baseline_decay: 0.98
   update_every: 50
-  entropy_bonus: 0.01
+  entropy_bonus: 0.0
   gamma: 0.95
   grad_clip: 5.0
 

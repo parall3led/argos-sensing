@@ -163,7 +163,7 @@ class BatchedNavEnv:
 
     # ---------- step ----------
 
-    def step(self, motion: np.ndarray, sense_bit: np.ndarray) -> None:
+    def step(self, motion: np.ndarray, sense_bit: np.ndarray) -> np.ndarray:
         """Apply one environment step. `motion` is (B,) int in [0, 4),
         `sense_bit` is (B,) int in {0, 1}."""
         motion = motion.astype(np.int32)
@@ -267,6 +267,7 @@ class BatchedNavEnv:
             self._reset_worlds(np.where(new_done)[0])
 
         self._global_step += 1
+        return reward  # transition reward, independent of auto-reset state
 
     # ---------- observations for policies ----------
 
