@@ -25,6 +25,24 @@ the same episode quota per world so fast successes cannot displace timeouts.
 
 [Evaluation table](results/runs/comparison/eval.csv) · [Research plan](PLAN.md)
 
+## Follow-up experiments
+
+The [original headline run](results/runs/main/REPORT.md) and the comparison
+above are historical results. The follow-ups use relative landmark readings,
+corrected terminal credit and balanced evaluation cohorts.
+
+- [REINFORCE repair](results/runs/reinforce_fix/REPORT.md) raised easy
+  success from 1.30% to **97.01%** in matched trials. Both rules reached
+  100%. The threshold rule requested 2.04 readings per episode versus 9.23
+  for the learner.
+- [Covariance inputs](results/runs/belief_inputs/REPORT.md) compared
+  masked inputs, existing trace and square-root features, and trace with
+  log-determinant. Logdet reached 96.74% with no consistent gain.
+
+Reproduce both sweeps in a fresh directory with
+`PYTHONPATH=src python3 -m argos_sensing.sprint --out /tmp/argos-sweep`.
+See [HARDWARE.md](HARDWARE.md) for the proposed D455 replay and ground trials.
+
 ## What this is
 
 - **Vectorized nav world** — B parallel worlds stepped in lockstep; agent,
@@ -67,19 +85,19 @@ policy.update()           →  policy-gradient step (no-op for baselines)
 - Adding a new RL algorithm (actor-critic, PPO, etc.) is a new `BasePolicy`
   subclass; the env and belief tracker do not change.
 
-## Reproducing the headline run
+## Running the current defaults
 
 ```bash
 cd ~/argos-sensing
 
-# Learned-sensing REINFORCE (headline above)
+# New training run with tuned parameters
 PYTHONPATH=src python3 -m argos_sensing.train \
-    --policy reinforce --steps 6000 --batch 64 --run-id comparison
+    --policy reinforce --steps 6000 --batch 64 --run-id local_trial
 
 # Evaluate all four conditions and regenerate the figures
-PYTHONPATH=src python3 -m argos_sensing.evaluate --run-dir results/runs/comparison --episodes 100 --seed 42
-PYTHONPATH=src python3 -m argos_sensing.comparison results/runs/comparison
-PYTHONPATH=src python3 -m argos_sensing.replay results/runs/comparison
+PYTHONPATH=src python3 -m argos_sensing.evaluate --run-dir results/runs/local_trial --episodes 100 --seed 42
+PYTHONPATH=src python3 -m argos_sensing.comparison results/runs/local_trial
+PYTHONPATH=src python3 -m argos_sensing.replay results/runs/local_trial
 ```
 
 ## Interactive tuner (local GUI)
@@ -125,9 +143,8 @@ success, etc.).
 - `env.py` stores all B worlds as parallel NumPy arrays with an `alive`
   mask. No per-agent Python objects in the hot loop.
 - `belief.py` implements a dense 2×2 EKF that updates in batch across all B
-  worlds — the covariance trace is the single scalar feeding both the
-  `uncertainty_threshold` baseline and the `reinforce` observation vector.
-- The hot loop does one `einsum` for policy forward across all live worlds.
+  worlds. Threshold uses trace. The default learner also sees its square-root
+  transform. The sweep can substitute log-determinant or mask both slots.
 - Snapshots are sparse (every 200 steps). Events are dense (one per episode
   end) and written as JSONL so an analyzer can stream them.
 - Rendering is strictly out of the training path — `replay.npz` is a
@@ -136,10 +153,8 @@ success, etc.).
 
 ## Next experiments (from the plan)
 
-1. **Longer runs, lower sense cost.** Give REINFORCE the budget to escape
-   the sense-everything local optimum.
-2. **Belief-aware observation.** Add `trace(Σ)` + `logdet(Σ)` as explicit
-   policy inputs (currently indirect through position-error estimate).
+1. **Sensing efficiency.** Compare at matched request counts and varied goal directions.
+2. **Anisotropic uncertainty.** Test whether logdet helps when trace alone cannot determine it.
 3. **Correlated noise + drift.** Match the second milestone in PLAN.md;
    reintroduce recurrence only if memory tests show it is needed.
 4. **Active calibration.** Let the agent spend sense budget on calibration
