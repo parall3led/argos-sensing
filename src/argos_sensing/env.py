@@ -133,6 +133,8 @@ class BatchedNavEnv:
     def reset_all(self) -> None:
         idx = np.arange(self.B)
         self._reset_worlds(idx)
+        # Automatic resets within step() must leave the final reward readable.
+        self.last_reward.fill(0.0)
 
     def _reset_worlds(self, idx: np.ndarray) -> None:
         if idx.size == 0:
@@ -152,7 +154,6 @@ class BatchedNavEnv:
         self.done[idx] = False
         self.success[idx] = False
         self.episode_return[idx] = 0.0
-        self.last_reward[idx] = 0.0
         self.sensed_this_step[idx] = False
         self.reading[idx] = 0.0
         self.reading_landmark[idx] = 0
@@ -183,12 +184,13 @@ class BatchedNavEnv:
         proposed = np.clip(proposed, 0.0, self.cfg.arena_size)
         # Only apply the move for worlds still running; dead worlds just hold.
         act_mask = ~self.done
+        true_delta = proposed - self.agent
+        true_delta[~act_mask] = 0.0
         self.agent[act_mask] = proposed[act_mask]
 
         # Noisy odometry delta: policy sees this (not the true delta).
         odom_std = self.noise_profile[:, 0:1]
         noise = self.rng.standard_normal(size=(self.B, 2)).astype(np.float32) * odom_std
-        true_delta = delta
         self.last_odom = true_delta + noise
 
         # Sense step: if sense_bit=1 and budget>0, pick the nearest landmark

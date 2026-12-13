@@ -33,7 +33,7 @@ from .train import FEATURE_DIM, _build_obs
 
 
 def _make_policy(name: str, batch: int, seed: int, checkpoint: Path | None = None):
-    if name == "fixed_rate":
+    if name in ("fixed_rate", "no_sensing"):
         return FixedRateAgent(batch, FixedRateConfig(), seed=seed)
     if name == "uncertainty_threshold":
         return UncertaintyThresholdAgent(batch, UncertaintyThresholdConfig(), seed=seed)
@@ -60,68 +60,11 @@ def run_profile(
     checkpoint: Path | None,
 ) -> dict:
     """Evaluate `policy_name` on a fixed noise profile. Returns summary stats."""
-    rng = np.random.default_rng(seed)
-    env_cfg = EnvConfig(
-        odom_noise_std=profile[0],
-        landmark_noise_std=profile[1],
-        bias_scale=profile[2],
-    )
-    env = BatchedNavEnv(env_cfg, batch, rng)
-    # Pin all worlds' noise profiles to the exact triplet for a clean eval.
-    env.noise_profile[:, 0] = profile[0]
-    env.noise_profile[:, 1] = profile[1]
-    env.noise_profile[:, 2] = profile[2]
-
-    belief = EKFBelief(batch, BeliefConfig(process_std=profile[0], obs_std=profile[1]))
-    belief.mu[:] = env.agent
-    pol = _make_policy(policy_name, batch, seed=seed + 11, checkpoint=checkpoint)
-
-    returns: list[float] = []
-    successes: list[bool] = []
-    senses: list[int] = []
-    final_distances: list[float] = []
-    episodes_done = 0
-    max_steps = env_cfg.max_steps * 2 * (episodes // batch + 4)
-    for _ in range(max_steps):
-        obs = _build_obs(env, belief)
-        motion, sense = pol.act(obs)
-        prev_episode_id = env.episode_id.copy()
-        env.step(motion, sense)
-        # Re-pin noise profiles after auto-reset.
-        env.noise_profile[:, 0] = profile[0]
-        env.noise_profile[:, 1] = profile[1]
-        env.noise_profile[:, 2] = profile[2]
-        finished = env.episode_id != prev_episode_id
-        belief.predict(env.last_odom, process_std=env.noise_profile[:, 0])
-        if env.sensed_this_step.any():
-            lm_pos = env.landmarks[np.arange(env.B), env.reading_landmark]
-            belief.update_from_reading(
-                env.sensed_this_step, lm_pos, env.reading,
-                obs_std=env.noise_profile[:, 1],
-            )
-        if finished.any():
-            idx = np.where(finished)[0]
-            # Record stats from the finished episodes BEFORE belief reset.
-            # (env.success + episode_return refer to the just-ended episode
-            # because auto-reset overwrites these — we grab them from the
-            # event log is better; here we rely on the sink side. For eval
-            # we just intercept by reading from a local sink.)
-            belief.reset(idx, mu_init=env.agent[idx])
-            pol.reset(idx)
-            episodes_done += idx.size
-        if episodes_done >= episodes:
-            break
-
-    # Pull stats from a one-shot in-memory sink. Simpler: re-run with sink.
-    # Instead, run eval once more with an in-memory list sink.
-    return _rerun_with_sink(policy_name, profile, seed=seed, batch=batch,
-                            episodes=episodes, checkpoint=checkpoint)
-
-
-def _rerun_with_sink(
-    policy_name: str, profile, *, seed: int, batch: int, episodes: int,
-    checkpoint: Path | None,
-) -> dict:
+    if episodes < 1 or batch < 1:
+        raise ValueError("episodes and batch must be positive")
+    # Preassign episode counts so early successes cannot crowd out timeouts.
+    batch = min(batch, episodes)
+    remaining = episodes // batch + (np.arange(batch) < episodes % batch)
     rng = np.random.default_rng(seed)
     env_cfg = EnvConfig(
         odom_noise_std=profile[0],
@@ -138,7 +81,8 @@ def _rerun_with_sink(
 
     returns, successes, senses, finals = [], [], [], []
     def sink(step, kind, **kw):
-        if kind == "episode_end":
+        if kind == "episode_end" and remaining[kw["world"]] > 0:
+            remaining[kw["world"]] -= 1
             returns.append(float(kw["episode_return"]))
             successes.append(bool(kw["success"]))
             senses.append(int(kw["senses_used"]))
@@ -149,6 +93,8 @@ def _rerun_with_sink(
     for _ in range(max_outer):
         obs = _build_obs(env, belief)
         motion, sense = pol.act(obs)
+        if policy_name == "no_sensing":
+            sense.fill(0)
         prev_episode_id = env.episode_id.copy()
         env.step(motion, sense)
         env.noise_profile[:, 0] = profile[0]
@@ -172,7 +118,8 @@ def _rerun_with_sink(
     successes = successes[:episodes]
     senses = senses[:episodes]
     finals = finals[:episodes]
-    n = max(1, len(returns))
+    if len(returns) != episodes:
+        raise RuntimeError("Incomplete evaluation")
     return {
         "policy": policy_name,
         "profile": list(profile),
@@ -197,7 +144,7 @@ HELDOUT_PROFILES = [
 
 def evaluate_all(
     run_dir: Path,
-    policies: Iterable[str] = ("fixed_rate", "uncertainty_threshold", "reinforce"),
+    policies: Iterable[str] = ("no_sensing", "fixed_rate", "uncertainty_threshold", "reinforce"),
     *,
     seed: int = 100,
     batch: int = 128,
@@ -210,7 +157,7 @@ def evaluate_all(
             # No trained model found; skip with a note instead of failing.
             continue
         for prof in HELDOUT_PROFILES:
-            rec = _rerun_with_sink(
+            rec = run_profile(
                 pol, prof, seed=seed, batch=batch,
                 episodes=episodes_per_profile, checkpoint=checkpoint,
             )
@@ -220,7 +167,7 @@ def evaluate_all(
     # Also write a readable summary CSV.
     csv_path = run_dir / "eval.csv"
     with csv_path.open("w", newline="") as fh:
-        w = csv.writer(fh)
+        w = csv.writer(fh, lineterminator="\n")
         w.writerow([
             "policy", "odom_std", "landmark_std", "bias_scale", "episodes",
             "mean_return", "std_return", "success_rate", "mean_senses",

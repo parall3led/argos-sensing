@@ -1,0 +1,282 @@
+[
+  {
+    "policy": "no_sensing",
+    "profile": [
+      0.2,
+      0.3,
+      1.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.243711000680923,
+    "std_return": 1.9795138690299177,
+    "success_rate": 0.96,
+    "mean_senses": 0.0,
+    "mean_final_distance": 1.230519345998764
+  },
+  {
+    "policy": "no_sensing",
+    "profile": [
+      0.35,
+      0.5,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": 2.926445786356926,
+    "std_return": 19.53243792533093,
+    "success_rate": 0.71,
+    "mean_senses": 0.0,
+    "mean_final_distance": 2.403171421289444
+  },
+  {
+    "policy": "no_sensing",
+    "profile": [
+      0.6,
+      0.8,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": -14.5671142411232,
+    "std_return": 38.047421441236985,
+    "success_rate": 0.54,
+    "mean_senses": 0.0,
+    "mean_final_distance": 3.5387692910432818
+  },
+  {
+    "policy": "no_sensing",
+    "profile": [
+      0.35,
+      0.5,
+      4.0
+    ],
+    "episodes": 100,
+    "mean_return": 2.926445786356926,
+    "std_return": 19.53243792533093,
+    "success_rate": 0.71,
+    "mean_senses": 0.0,
+    "mean_final_distance": 2.403171421289444
+  },
+  {
+    "policy": "no_sensing",
+    "profile": [
+      0.75,
+      1.2,
+      3.0
+    ],
+    "episodes": 100,
+    "mean_return": -15.28657045736909,
+    "std_return": 37.60071385949522,
+    "success_rate": 0.56,
+    "mean_senses": 0.0,
+    "mean_final_distance": 4.133334848284721
+  },
+  {
+    "policy": "fixed_rate",
+    "profile": [
+      0.2,
+      0.3,
+      1.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.326288299560547,
+    "std_return": 0.17205488431931895,
+    "success_rate": 1.0,
+    "mean_senses": 6.47,
+    "mean_final_distance": 1.169746019244194
+  },
+  {
+    "policy": "fixed_rate",
+    "profile": [
+      0.35,
+      0.5,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.302571926116944,
+    "std_return": 0.263818287063376,
+    "success_rate": 1.0,
+    "mean_senses": 6.58,
+    "mean_final_distance": 1.1519090855121612
+  },
+  {
+    "policy": "fixed_rate",
+    "profile": [
+      0.6,
+      0.8,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.321730003356933,
+    "std_return": 0.17265744508492745,
+    "success_rate": 1.0,
+    "mean_senses": 6.62,
+    "mean_final_distance": 1.1403288865089416
+  },
+  {
+    "policy": "fixed_rate",
+    "profile": [
+      0.35,
+      0.5,
+      4.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.243439936637879,
+    "std_return": 0.7959029439264509,
+    "success_rate": 1.0,
+    "mean_senses": 6.6,
+    "mean_final_distance": 1.1332286596298218
+  },
+  {
+    "policy": "fixed_rate",
+    "profile": [
+      0.75,
+      1.2,
+      3.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.060823001861571,
+    "std_return": 1.840698274197541,
+    "success_rate": 1.0,
+    "mean_senses": 7.04,
+    "mean_final_distance": 1.1393994277715682
+  },
+  {
+    "policy": "uncertainty_threshold",
+    "profile": [
+      0.2,
+      0.3,
+      1.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.550391912460327,
+    "std_return": 0.20159599327115038,
+    "success_rate": 1.0,
+    "mean_senses": 2.07,
+    "mean_final_distance": 1.128709944486618
+  },
+  {
+    "policy": "uncertainty_threshold",
+    "profile": [
+      0.35,
+      0.5,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.41940896987915,
+    "std_return": 0.18876745155401084,
+    "success_rate": 1.0,
+    "mean_senses": 4.73,
+    "mean_final_distance": 1.1085396254062652
+  },
+  {
+    "policy": "uncertainty_threshold",
+    "profile": [
+      0.6,
+      0.8,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.00317337989807,
+    "std_return": 0.14184880131934186,
+    "success_rate": 1.0,
+    "mean_senses": 12.98,
+    "mean_final_distance": 1.1458942353725434
+  },
+  {
+    "policy": "uncertainty_threshold",
+    "profile": [
+      0.35,
+      0.5,
+      4.0
+    ],
+    "episodes": 100,
+    "mean_return": 11.397206802368164,
+    "std_return": 0.2565500378725771,
+    "success_rate": 1.0,
+    "mean_senses": 4.78,
+    "mean_final_distance": 1.1055619269609451
+  },
+  {
+    "policy": "uncertainty_threshold",
+    "profile": [
+      0.75,
+      1.2,
+      3.0
+    ],
+    "episodes": 100,
+    "mean_return": 10.66601811259985,
+    "std_return": 1.0681498725109766,
+    "success_rate": 0.99,
+    "mean_senses": 17.3,
+    "mean_final_distance": 1.157447206377983
+  },
+  {
+    "policy": "reinforce",
+    "profile": [
+      0.2,
+      0.3,
+      1.0
+    ],
+    "episodes": 100,
+    "mean_return": -8.839564758427441,
+    "std_return": 9.098419788912189,
+    "success_rate": 0.01,
+    "mean_senses": 19.11,
+    "mean_final_distance": 14.508277690410614
+  },
+  {
+    "policy": "reinforce",
+    "profile": [
+      0.35,
+      0.5,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": -8.839564758427441,
+    "std_return": 9.098419788912189,
+    "success_rate": 0.01,
+    "mean_senses": 19.11,
+    "mean_final_distance": 14.508277690410614
+  },
+  {
+    "policy": "reinforce",
+    "profile": [
+      0.6,
+      0.8,
+      2.0
+    ],
+    "episodes": 100,
+    "mean_return": -8.758611716330051,
+    "std_return": 9.019942071337313,
+    "success_rate": 0.01,
+    "mean_senses": 19.11,
+    "mean_final_distance": 14.498747246265411
+  },
+  {
+    "policy": "reinforce",
+    "profile": [
+      0.35,
+      0.5,
+      4.0
+    ],
+    "episodes": 100,
+    "mean_return": -8.839564758427441,
+    "std_return": 9.098419788912189,
+    "success_rate": 0.01,
+    "mean_senses": 19.11,
+    "mean_final_distance": 14.508277690410614
+  },
+  {
+    "policy": "reinforce",
+    "profile": [
+      0.75,
+      1.2,
+      3.0
+    ],
+    "episodes": 100,
+    "mean_return": -8.737992171347141,
+    "std_return": 9.026904641422188,
+    "success_rate": 0.01,
+    "mean_senses": 19.11,
+    "mean_final_distance": 14.49255173921585
+  }
+]

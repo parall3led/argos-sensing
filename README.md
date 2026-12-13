@@ -6,15 +6,24 @@ tracker, three interchangeable policies (two rule-based baselines + a
 pure-NumPy REINFORCE), held-out evaluation across unseen noise profiles, and
 a local matplotlib tuner for playing with the knobs live.
 
-> Research direction and architecture are in [`PLAN.md`](./PLAN.md).
-> The first working experiment and how to reproduce it are below.
+![Success and sensing requests across five noise profiles](results/runs/comparison/comparison.png)
 
-![learning curves](results/runs/main/curves.png)
+## When does sensing help?
 
-![replay](results/runs/main/replay.gif)
+With the highest odometry and landmark noise, the fixed-rate controller
+reached the goal **100 times in 100 trials**, averaging 7.04 requests.
+The same motion rule with sensing disabled succeeded 56 times. On the
+quietest profile, uncertainty-triggered sensing needed only 2.07 requests
+on average to match fixed-rate success at 6.47 requests.
 
-Full per-run findings with the three-policy comparison table:
-**[`results/runs/main/REPORT.md`](results/runs/main/REPORT.md)**.
+![Navigation replay showing the true path and estimated position](results/runs/comparison/replay.gif)
+
+The replay shows a sample from the learned controller. Orange tracks the
+agent and dashed blue tracks its belief. REINFORCE succeeded once in 100
+episodes on each profile after 6,000 training steps. Each policy received
+the same episode quota per world so fast successes cannot displace timeouts.
+
+[Evaluation table](results/runs/comparison/eval.csv) · [Research plan](PLAN.md)
 
 ## What this is
 
@@ -35,7 +44,7 @@ Full per-run findings with the three-policy comparison table:
     moving-average baseline; updates every N steps.
 - **Held-out evaluation** across five noise profiles the policy never trained
   on, with episode counts, success rate, mean senses used, and final
-  distance — see `results/runs/main/eval.json` / the table in REPORT.md.
+  distance — see `results/runs/comparison/eval.json`.
 - **~300K env steps/sec on CPU** (batch 64, headline run). Every design
   choice is in service of the fast inner loop.
 
@@ -65,23 +74,12 @@ cd ~/argos-sensing
 
 # Learned-sensing REINFORCE (headline above)
 PYTHONPATH=src python3 -m argos_sensing.train \
-    --policy reinforce --steps 6000 --batch 64 --run-id main
+    --policy reinforce --steps 6000 --batch 64 --run-id comparison
 
-# Two rule-based baselines, same seed, for the eval table
-PYTHONPATH=src python3 -m argos_sensing.train \
-    --policy fixed_rate --steps 6000 --batch 64 --run-id baseline_fixed
-PYTHONPATH=src python3 -m argos_sensing.train \
-    --policy uncertainty_threshold --steps 6000 --batch 64 --run-id baseline_uncthresh
-
-# Held-out evaluation across five unseen noise profiles
-PYTHONPATH=src python3 -m argos_sensing.evaluate \
-    --run-dir results/runs/main --episodes 100 --seed 42
-
-# Figures + report
-PYTHONPATH=src python3 -m argos_sensing.visualize results/runs/main
-PYTHONPATH=src python3 -m argos_sensing.replay    results/runs/main
-PYTHONPATH=src python3 -m argos_sensing.report    results/runs/main
-PYTHONPATH=src python3 -m argos_sensing.learnings results/runs/main
+# Evaluate all four conditions and regenerate the figures
+PYTHONPATH=src python3 -m argos_sensing.evaluate --run-dir results/runs/comparison --episodes 100 --seed 42
+PYTHONPATH=src python3 -m argos_sensing.comparison results/runs/comparison
+PYTHONPATH=src python3 -m argos_sensing.replay results/runs/comparison
 ```
 
 ## Interactive tuner (local GUI)
@@ -121,27 +119,6 @@ Written to `results/runs/<run_id>/`:
 Plus `results/learnings.md` is appended at every run — durable cross-run log
 with the auto-analyzer's flagged events (divergence, high sensing without
 success, etc.).
-
-## What the headline run shows
-
-A short 6000-step run is enough to show the three-way shape of the problem,
-even though it is **not enough for REINFORCE to converge**:
-
-- The two rule-based baselines solve 72–95% of episodes depending on noise
-  profile, using 2–19 senses per episode — the `uncertainty_threshold`
-  baseline uses roughly ⅓ the senses of `fixed_rate` on easy profiles and
-  catches up on hard ones.
-- REINFORCE at 6000 steps sits near a 1% success rate — the policy finds
-  that sensing is "safe" and spends most of its budget rather than
-  committing to directional motion. This is the standard
-  reward-shaping-vs-exploration failure for tiny linear policies on this
-  class of problem; see REPORT.md for the full honest breakdown.
-- Longer training + a lower sense cost (so the entropy bonus does not pin
-  sense-prob high) are the top two experiments the plan calls for next.
-
-This is a legitimate result to publish: the baselines provide an honest
-floor, and the comparison table makes it clear exactly where the learner
-has to catch up.
 
 ## Design choices that matter
 
