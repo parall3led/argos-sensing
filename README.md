@@ -3,6 +3,11 @@
 When is a camera image worth the cost? Argos compares sensing schedules in a
 **3D indoor MuJoCo simulator** and a [2D NumPy baseline](#2d-navigation).
 
+![Camera aiming comparison across 64 maps showing more detections and similar position error](results/gaze/comparison.png)
+
+**Learned aiming found beacons on six more captures.** Tracking accuracy
+was nearly identical. [See the paired trials](#does-learning-where-to-look-help).
+
 ![Map 100 with true and estimated paths alongside the simulated camera](results/spatial/indoor.gif)
 
 The robot crosses three rooms on inertial estimates. A paid capture can
@@ -35,6 +40,8 @@ Six additional detections produced no clear tracking benefit. The paired
 This interval covers map variation for one fitted rule. Run
 `PYTHONPATH=src python -m argos_sensing.spatial.gaze` after setup to reproduce
 the [paired results](results/gaze/scores.json).
+
+Regenerate the chart with `PYTHONPATH=src python -m argos_sensing.spatial.gaze_plot`.
 
 ### Try the 3D environment
 
