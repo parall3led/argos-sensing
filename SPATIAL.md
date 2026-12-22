@@ -132,6 +132,34 @@ rule is searched again for each price with the benchmark's population
 search (maps 0–15, finalists on 40–47), scored as success minus RMSE in
 metres. Its "remaining budget" input becomes whole frames of compute left.
 
+**Image alignment.** `rollout(..., align=temperature)` uses the same
+reprojection to correct the position estimate at each capture, before the
+beacon update. The drift since the last capture has variance q, the growth in
+position variance since then. A 5 × 5 grid of position offsets out to two
+standard deviations of that drift is scored by the mean absolute difference
+(capped at 40 levels) between the reprojected last image and the new one.
+Each offset is weighted by exp(−score ÷ temperature) times the drift prior.
+The weighted mean and variance go into the filter as one position update.
+A view with nothing to line up on leaves the estimate alone. Alignment is
+skipped when under half of the new view was visible in the last one. It
+measures motion since the last capture, so the variance never drops below
+its value at that capture. The temperature (0.1) was chosen on maps 40–47.
+
+| Schedule, 14-frame motion budget | RMSE | With alignment | Paired 95% interval |
+|---|---:|---:|---:|
+| Every step | 3.0 cm | 2.5 cm | −0.7 to −0.4 cm |
+| Every 2 steps | 3.8 cm | 3.1 cm | −0.8 to −0.5 cm |
+| Every 5 steps | 6.4 cm | 5.9 cm | −0.9 to −0.1 cm |
+| Every 12 steps | 13.2 cm | 13.5 cm | −0.4 to +1.1 cm |
+| Uncertainty, 2 cm | 2.9 cm | 2.4 cm | −0.6 to −0.4 cm |
+
+Every row reached the goal on all 32 maps. Squared error stayed below the
+filter's claimed variance on average (0.46 of it, against 0.53 without
+alignment, on maps 100–107). The 25 reprojections per capture are not
+charged to the compute budget. Without the overlap rule, alignment made
+captures 12 steps apart worse (9.8 cm to 15–22 cm on maps 40–47). Reproduce
+with `python -m argos_sensing.spatial.alignment`.
+
 **Limits.** The cost is a count of changed tiles. No detector or tracker runs
 on the image, and the benchmark's corrections still come from the sparse
 beacon detections. The scene is flat-shaded geometry with no texture, motion
