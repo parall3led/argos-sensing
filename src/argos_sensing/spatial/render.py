@@ -93,13 +93,14 @@ def replay(folder, params):
 
 
 def chart(folder, summary):
-    im = Image.new("RGB", (1080, 462), BG)
+    im = Image.new("RGB", (1080, 515), BG)
     draw = ImageDraw.Draw(im)
     label(draw, (30, 24), "ARGOS   /   Sensing across 32 unseen maps", 27, bold=True)
     for x, title in zip([32, 260, 550, 824], ["Schedule", "Success", "Captures", "Position RMSE"]):
         label(draw, (x, 92), title, 18, MUTED, True)
-    for i, (key, title) in enumerate(zip(["always", "never", "fixed", "threshold", "learned"],
-                                         ["Every step", "Inertial only", "Every 12 steps", "Uncertainty", "Learned"])):
+    for i, (key, title) in enumerate(zip(["always", "never", "fixed", "threshold", "change", "learned"],
+                                         ["Every step", "Inertial only", "Every 12 steps", "Uncertainty",
+                                          "View change", "Learned"])):
         row = summary[key]
         y = 141 + i*53
         label(draw, (32, y), title, 18)
@@ -111,7 +112,7 @@ def chart(folder, summary):
             if value:
                 draw.rectangle((x, y+5, x+134*value/maximum, y+16), fill=color)
             label(draw, (x+146, y), text, 17)
-    label(draw, (32, 414), "14 captures per episode    /    Lower position error means more accurate tracking", 17, MUTED)
+    label(draw, (32, 467), "14 captures per episode    /    Lower position error means more accurate tracking", 17, MUTED)
     im.save(folder/"comparison.png")
 
 

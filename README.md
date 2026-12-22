@@ -43,6 +43,41 @@ the [paired results](results/gaze/scores.json).
 
 Regenerate the chart with `PYTHONPATH=src python -m argos_sensing.spatial.gaze_plot`.
 
+### What should a capture cost?
+
+Every result above charges one credit per capture. A pipeline that carries
+change between frames does work in proportion to what moved, so a second
+look at nearly the same view is cheap. We priced each capture by the share
+of the image that has to be reprocessed and gave every schedule the same
+14 frames of compute.
+
+![Position error against compute for three capture prices](results/compute/frontier.png)
+
+| Capture price | Best schedule in 14 frames | Captures | Mean position RMSE |
+|---|---|---:|---:|
+| One frame per capture | Uncertainty, 4 cm | 14.0 | 4.7 cm |
+| Changed tiles only | Every 2 steps | 20.7 | 3.8 cm |
+| Changed tiles, last view moved by the inertial estimate | Uncertainty, 2 cm | 37.2 | 2.9 cm |
+
+**The same compute bought 2.7 times as many captures and 1.8 cm less error**
+on maps 100–131 (paired 95% bootstrap interval −2.4 to −1.3 cm). All three
+rows reached the goal on all 32 maps. Capturing every step cost 12.4 frames
+for 41.3 captures. At 12 steps apart a capture costs nearly a full frame
+under every price, because the view has moved on.
+
+Two things did not work. Exact reuse saves nothing: with sensor noise every
+tile differs, so its cost equals the flat price. A schedule that captures
+when the mapped beacons should have moved across the image was no better
+than a fixed interval at equal compute, and worse under the flat price.
+
+The price is a model. It counts 8 × 8 tiles of a 160 × 96 simulated image
+that leave an 8-level deadband, with noise matched to a RealSense D455
+infrared recording. No perception pipeline runs on the pixels, and the size
+of the gain depends on how strictly a tile counts as changed.
+[How the price works](SPATIAL.md#pricing-a-capture-by-what-changed). Reproduce
+with `PYTHONPATH=src python -m argos_sensing.spatial.compute` (about four
+minutes) and `python -m argos_sensing.spatial.compute_plot`.
+
 ### Try the 3D environment
 
 From the repository root, using Python 3.12:

@@ -51,7 +51,8 @@ pose, process real camera images or implement a hardware IMU interface.
 
 Each map has separate random streams for layout, inertial noise and range
 noise. Measurements are indexed by step and beacon. Skipping a capture cannot
-shift future noise. All five schedules receive the same six observable fields.
+shift future noise. The original five schedules receive the same six observable fields.
+The view-change schedule also receives the position estimate, pan and map.
 Only the evaluator and simulator access true pose. Ground-truth arrival
 contributes to the training score through the episode outcome.
 
@@ -59,6 +60,10 @@ contributes to the training score through the episode outcome.
 - **Inertial only** never captures.
 - **Fixed** tests intervals of 3, 5, 8 and 12 decisions.
 - **Uncertainty** tests position standard deviations of 4, 8, 12 and 20 cm.
+- **View change** captures once the mapped beacons within 5 m should have
+  moved a set share of the field of view since the last capture, judged from
+  the position estimate, the commanded pan and the map. It tests 0.1 to 2
+  fields of view.
 - **Learned** uses population search over a linear request rule with a bias,
   estimated uncertainty, pan error, remaining budget, time since correction and
   waypoint distance. Each generation evaluates ten candidates on four layouts
@@ -75,3 +80,63 @@ across episodes. Recovery counts a return below 0.15 m after the first
 error above 0.35 m. The JSON retains unrecovered cases. Success intervals
 describe variation across maps for one fitted policy. They omit variation
 across training runs.
+
+## Pricing a capture by what changed
+
+`spatial/change.py` gives each capture a compute cost between 0 and 1: the
+share of image tiles that must be reprocessed. The benchmark above records
+these costs without using them. `spatial/compute.py` spends them.
+
+**The image.** At each capture the simulator renders a 160 × 96 grey image
+and a range image from the true pose. Noise is added per map and step, so
+skipping a capture cannot shift it. Frame-to-frame differences are zero on 49%
+of pixels and at most one level on 91%, with a 99.9th percentile of 26 levels.
+A RealSense D455 infrared recording measured 47%, 85% and 28. Range noise is
+4.5 cm.
+
+**Three prices.**
+
+- **Flat.** One frame per capture.
+- **Deadband.** Each pixel keeps a reference that moves to the new value only
+  when it differs by more than 8 grey levels. The reference therefore stays
+  within 8 levels of the last frame. An 8 × 8 tile is charged when at least
+  3 of its pixels moved. Requiring 3 keeps lone noise impulses from marking a
+  third of the tiles in a still scene.
+- **Motion.** The reference is first reprojected into the new view, using the
+  range image from the last capture and the change in the **estimated**
+  position and commanded pan. Tiles are charged where that prediction is
+  missing or off by more than the deadband. A pixel agrees if it lies within
+  the deadband of the predicted values in its 3 × 3 neighbourhood, which
+  allows for one pixel of misalignment at edges. Estimate error, occlusion
+  and shading that changes with range all show up as cost.
+
+The first capture of a run always costs a full frame. Exact reuse (a deadband
+of zero) is recorded as `compute_exact`. With noise it equals the capture count.
+
+| Camera move between two captures | Exact | Deadband | Motion |
+|---|---:|---:|---:|
+| None | 1.00 | 0.01 | 0.00 |
+| Pan 0.05 rad | 1.00 | 0.47 | 0.08 |
+| Pan 0.7 rad | 1.00 | 0.92 | 0.58 |
+| 0.25 m forward | 1.00 | 0.50 | 0.03 |
+| 0.25 m forward, estimate off by 0.1 m | 1.00 | 0.50 | 0.11 |
+| 0.25 m sideways | 1.00 | 0.33 | 0.07 |
+
+**The compute budget.** `rollout(..., budget=(pricing, 14))` replaces the 14
+capture credits with 14 full-frame equivalents. A capture is allowed while
+the amount spent is below the budget, so a run can exceed it by less than one
+frame. Under the flat price this is the original benchmark. Fixed, uncertainty
+and view-change schedules are tuned on maps 40–47 for each price (every map
+reached, then lowest mean RMSE) and frozen for maps 100–131. The learned
+schedule is left out because one of its inputs is the remaining credits.
+
+**Limits.** The cost is a count of changed tiles. No detector or tracker runs
+on the image, and the benchmark's corrections still come from the sparse
+beacon detections. The scene is flat-shaded geometry with no texture, motion
+blur, exposure change or moving objects. Reprojection assumes a range image
+with every capture, a known camera height and a known pan. The 3-pixel rule
+and the one-pixel edge allowance are choices, and both lower the price.
+Charging a tile for a single moved pixel raises the motion price of
+capturing every step from 12.1 to 18.5 frames on maps 100–115. That is
+still under half the flat price of 41, but it no longer fits in 14 frames.
+The interval reported covers variation across maps for one tuned setting.
