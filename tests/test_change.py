@@ -118,3 +118,53 @@ def test_schedule_sees_frames_of_compute_left():
     assert seen[0] <= 3 and min(seen) == 0
     # Once nothing is left, no further capture is taken.
     assert out["compute_motion"] < 4
+
+
+def drifted(sigma, seed=100, dpan=0.):
+    """A second capture 0.2 m on, with the estimate off by a known amount."""
+    room = Room(seed)
+    room.pan = .3
+    image0, depth0 = ch.frame(room, seed)
+    pose0 = (*room.data.qpos, room.pan)
+    room.data.qpos[:] += (.2, .05)
+    mj.mj_forward(room.model, room.data)
+    room.pan += dpan
+    room.t += 1
+    room.mu = room.data.qpos + np.array([sigma, -sigma])
+    room.cov = np.array([[sigma**2, 0.], [0., 1e-4]])
+    return room, ch.frame(room, seed)[0], image0.astype(float), depth0, pose0
+
+
+def test_alignment_recovers_drift_since_the_last_capture():
+    room, image, reference, depth, pose = drifted(.08)
+    before = np.linalg.norm(room.mu - room.data.qpos)
+    shift = ch.align(room, image, reference, depth, pose, 0., .1)
+    after = np.linalg.norm(room.mu - room.data.qpos)
+    assert shift > .05 and after < .5*before
+    assert 0 < room.cov[0, 0] < .08**2
+
+
+def test_alignment_cannot_go_below_the_error_at_the_last_capture():
+    room, image, reference, depth, pose = drifted(.08)
+    start, variance = room.mu.copy(), room.cov.copy()
+    # All of the current uncertainty was already there at the last capture.
+    assert ch.align(room, image, reference, depth, pose, .08**2, .1) == 0
+    np.testing.assert_array_equal(room.mu, start)
+    np.testing.assert_array_equal(room.cov, variance)
+    room, image, reference, depth, pose = drifted(.08)
+    ch.align(room, image, reference, depth, pose, .05**2, .1)
+    assert room.cov[0, 0] >= .05**2
+
+
+def test_alignment_is_skipped_when_the_views_barely_overlap():
+    room, image, reference, depth, pose = drifted(.08, dpan=1.2)
+    start = room.mu.copy()
+    assert ch.align(room, image, reference, depth, pose, 0., .1) == 0
+    np.testing.assert_array_equal(room.mu, start)
+
+
+def test_alignment_runs_before_the_beacon_update_and_is_optional():
+    plain = rollout(100, "fixed", 2, budget=("motion", BUDGET))
+    assert plain == rollout(100, "fixed", 2, budget=("motion", BUDGET), align=None)
+    lined = rollout(100, "fixed", 2, budget=("motion", BUDGET), align=.1)
+    assert lined["rmse"] != plain["rmse"] and lined["success"] == 1

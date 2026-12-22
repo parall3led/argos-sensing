@@ -28,14 +28,17 @@ def decide(name, params, obs, shift=0.):
     return np.dot(features, params) > 0
 
 
-def rollout(seed, name, params=None, record=None, *, gaze=None, price=False, budget=None):
+def rollout(seed, name, params=None, record=None, *, gaze=None, price=False, budget=None,
+            align=None):
     """`price` records what each capture costs in compute without changing
     the run. `budget=(pricing, frames)` replaces the capture credits with a
     compute budget: captures are allowed until that many full-frame
     equivalents are spent under "flat", "deadband" or "motion" pricing.
+    `align=temperature` also corrects the position estimate at each capture by
+    lining the previous image up with the new one (see `change.align`).
     """
     room = Room(seed)
-    pricer = Pricer(seed) if price or budget else None
+    pricer = Pricer(seed, temperature=align) if price or budget or align else None
     if budget:
         room.left = LIMIT  # the compute budget is the limit, not the credits
     spent = lambda: {"flat": requests, "deadband": sum(pricer.costs),
@@ -56,11 +59,19 @@ def rollout(seed, name, params=None, record=None, *, gaze=None, price=False, bud
         request = decide(name, params, obs, shift)
         if budget and spent() >= budget[1]:
             request = False
-        gain, seen = room.step(command, turn, request)
-        if request:
-            ref_mu, ref_pan = room.mu.copy(), room.pan
-            if pricer:
+        if align:
+            # Line the images up before the beacon update, while the drift
+            # since the last capture is still in the estimate.
+            gain, seen = room.step(command, turn, request,
+                                   lambda r: pricer.capture(r, step=r.t+1))
+        else:
+            gain, seen = room.step(command, turn, request)
+            if request and pricer:
                 pricer.capture(room)
+        if request:
+            if pricer:
+                pricer.settle(room)
+            ref_mu, ref_pan = room.mu.copy(), room.pan
         requests += int(request)
         gains += gain
         hits += int(seen > 0)

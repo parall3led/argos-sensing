@@ -64,14 +64,15 @@ FAR = 30.  # range given to pixels whose ray hits nothing
 RANGE_NOISE = .045  # metres, the benchmark's beacon range noise
 
 
-def frame(room, seed, noisy=True):
+def frame(room, seed, noisy=True, step=None):
     """Grey image and range image for the room's true pose and pan."""
+    step = room.t if step is None else step
     from .render import camera  # render imports the experiment module
     grey = np.asarray(camera(room, WIDTH, HEIGHT).convert("L"), dtype=np.float64)
     depth = np.nan_to_num(camera(room, WIDTH, HEIGHT, depth=True), nan=FAR)
     if noisy:
-        grey = grey + sensor_noise(seed, room.t, grey.shape)
-        rng = np.random.default_rng([int(seed), int(room.t), 456])
+        grey = grey + sensor_noise(seed, step, grey.shape)
+        rng = np.random.default_rng([int(seed), int(step), 456])
         depth = np.where(depth < FAR, depth + rng.normal(0, RANGE_NOISE, depth.shape), FAR)
     return np.clip(grey, 0, 255).astype(np.uint8), np.maximum(depth, .05)
 
@@ -181,17 +182,76 @@ class MotionIngest:
         return tile_share(wrong, self.tile, self.least)
 
 
+def align(room, image, reference, depth, ref_pose, ref_var, temperature, points=5, overlap=.5):
+    """Correct the position estimate by lining the last image up with this one.
+
+    The drift since the last capture has variance q = var - ref_var. Candidate
+    offsets on a grid out to two standard deviations of that drift are scored
+    by how well the reprojected reference matches the new image. Each offset
+    is weighted by exp(-score/temperature) times the drift prior, and the
+    weighted mean and variance are applied to the room's filter. A view with
+    nothing to line up on leaves the weights at the prior, so nothing moves.
+    Nothing is done when less than `overlap` of the new view was visible in
+    the last one: with little in common, a wrong offset can score best.
+
+    This measures motion since the last capture. It cannot remove the error
+    the estimate already had then, so the variance never drops below ref_var.
+    Returns the shift applied, in metres.
+    """
+    var = room.cov[0, 0]
+    q = var - ref_var
+    if q <= 1e-6:
+        return 0.
+    image = np.asarray(image, dtype=np.float64)
+    _, missing = reproject(reference, depth, ref_pose, (*room.mu, room.pan))
+    if 1 - missing.mean() < overlap:
+        return 0.
+    steps = np.linspace(-2, 2, points)*np.sqrt(q)
+    offsets, scores = [], []
+    for dx in steps:
+        for dy in steps:
+            predicted, missing = reproject(reference, depth, ref_pose,
+                                           (room.mu[0]+dx, room.mu[1]+dy, room.pan))
+            seen = ~missing
+            scores.append(np.minimum(np.abs(image - predicted)[seen], 40.).mean() if seen.any() else 40.)
+            offsets.append((dx, dy))
+    offsets, scores = np.array(offsets), np.array(scores)
+    weight = np.exp(-(scores - scores.min())/temperature - (offsets**2).sum(axis=1)/(2*q))
+    weight /= weight.sum()
+    shift = weight @ offsets
+    left = float(weight @ ((offsets - shift)**2).sum(axis=1))/2  # per-axis variance
+    removed = q - left
+    if removed <= 0:
+        return 0.
+    # The same update the filter makes for a beacon, sized to remove `removed`.
+    gain = room.cov[:, 0]*removed/var**2
+    residual = shift*var/removed
+    room.mu += gain[0]*residual
+    room.velocity += gain[1]*residual
+    room.cov -= np.outer(gain, room.cov[0])
+    return float(np.linalg.norm(shift))
+
+
 class Pricer:
     """Compute cost of each capture in a rollout under three kinds of reuse."""
 
-    def __init__(self, seed, noisy=True):
-        self.seed, self.noisy = seed, noisy
+    def __init__(self, seed, noisy=True, temperature=None):
+        self.seed, self.noisy, self.temperature = seed, noisy, temperature
+        self.ref_var, self.shifts = 0., []
         self.exact, self.banded, self.moved = Ingest(0, least=1), Ingest(), MotionIngest()
         self.costs_exact, self.costs, self.costs_motion = [], [], []
 
-    def capture(self, room):
-        image, depth = frame(room, self.seed, self.noisy)
+    def capture(self, room, step=None):
+        image, depth = frame(room, self.seed, self.noisy, step)
+        if self.temperature and self.moved.reference is not None:
+            self.shifts.append(align(room, image, self.moved.reference, self.moved.depth,
+                                     self.moved.pose, self.ref_var, self.temperature))
         self.costs_exact.append(self.exact.cost(image))
         self.costs.append(self.banded.cost(image))
         # The estimated position and the commanded pan, never the true pose.
         self.costs_motion.append(self.moved.cost(image, depth, (*room.mu, room.pan)))
+
+    def settle(self, room):
+        """Record the estimate the capture ended with, after any beacon update."""
+        self.moved.pose = (*room.mu, room.pan)
+        self.ref_var = room.cov[0, 0]

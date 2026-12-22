@@ -71,6 +71,13 @@ pixel leaves 28.7 captures and 3.2 cm, still 1.5 cm below the flat price
 3.2 cm against 3.8 cm for the best fixed interval. Under the default price
 it matched capturing every step.
 
+The reprojection that prices a capture can also correct the estimate.
+Lining the last image up with the new one before the beacon update took the
+best schedule from 2.9 cm to 2.4 cm in the same 14 frames (−0.6 to −0.4 cm).
+It helps only when captures are close together: at every 5 steps the gain
+is 0.5 cm, and at every 12 there is none, because the two views share too
+little. The search itself is not charged to the budget.
+
 Two things did not work. Exact reuse saves nothing: with sensor noise every
 tile differs, so its cost equals the flat price. A schedule that captures
 when the mapped beacons should have moved across the image was no better

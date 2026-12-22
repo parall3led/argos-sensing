@@ -135,14 +135,18 @@ class Room:
                           np.linalg.norm(diff), turn, self.since)
         return obs, diff / max(DT, obs.distance)
 
-    def step(self, velocity, pan_delta, request):
-        """An explicit zero velocity permits stop-and-look actions."""
+    def step(self, velocity, pan_delta, request, before_correct=None):
+        """An explicit zero velocity permits stop-and-look actions.
+        `before_correct` runs after a capture and before its beacon update."""
         if self.t >= LIMIT or self.travel >= 17:
             raise ValueError("Movement budget exhausted")
         self.pan += np.clip(pan_delta, -.7, .7)
         speed = min(1., (17-self.travel)/DT)
         self.move(unit(velocity)*min(speed, np.linalg.norm(velocity)))
-        hits = self.capture() if request and self.left else []
+        captured = bool(request and self.left)
+        hits = self.capture() if captured else []
+        if captured and before_correct:
+            before_correct(self)
         gain = self.correct(hits)
         self.t += 1
         return gain, len(hits)
