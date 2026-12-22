@@ -5,9 +5,10 @@ from pathlib import Path
 import numpy as np
 
 from .world import Room, BUDGET, LIMIT
+from .change import Pricer, view_shift
 
 
-def decide(name, params, obs):
+def decide(name, params, obs, shift=0.):
     if not obs.remaining or name == "never":
         return False
     if name == "always":
@@ -16,6 +17,10 @@ def decide(name, params, obs):
         return obs.step % params == 0
     if name == "threshold":
         return obs.sigma >= params
+    if name == "change":
+        # Capture once the mapped beacons should have moved this far across
+        # the image since the last capture (in fields of view).
+        return shift >= params
     if name != "learned":
         raise ValueError(name)
     features = [1, min(obs.sigma*10, 3), abs(obs.turn)/np.pi,
@@ -23,17 +28,36 @@ def decide(name, params, obs):
     return np.dot(features, params) > 0
 
 
-def rollout(seed, name, params=None, record=None, *, gaze=None):
+def rollout(seed, name, params=None, record=None, *, gaze=None, price=False, budget=None):
+    """`price` records what each capture costs in compute without changing
+    the run. `budget=(pricing, frames)` replaces the capture credits with a
+    compute budget: captures are allowed until that many full-frame
+    equivalents are spent under "flat", "deadband" or "motion" pricing.
+    """
     room = Room(seed)
+    pricer = Pricer(seed) if price or budget else None
+    if budget:
+        room.left = LIMIT  # the compute budget is the limit, not the credits
+    spent = lambda: {"flat": requests, "deadband": sum(pricer.costs),
+                     "motion": sum(pricer.costs_motion)}[budget[0]]
+    ref_mu, ref_pan = room.mu.copy(), room.pan
     errors, requests, gains, hits = [], 0, 0., 0
     peak, recovered = 0., None
     for _ in range(LIMIT):
         obs, command = room.plan()
-        request = decide(name, params, obs)
         turn = obs.turn
         if gaze is not None:
             turn = gaze(room.mu.copy(), room.pan, room.beacons.copy())
+        shift = view_shift(room.mu, room.pan + np.clip(turn, -.7, .7), room.beacons,
+                           ref_mu, ref_pan) if name == "change" else 0.
+        request = decide(name, params, obs, shift)
+        if budget and spent() >= budget[1]:
+            request = False
         gain, seen = room.step(command, turn, request)
+        if request:
+            ref_mu, ref_pan = room.mu.copy(), room.pan
+            if pricer:
+                pricer.capture(room)
         requests += int(request)
         gains += gain
         hits += int(seen > 0)
@@ -49,10 +73,16 @@ def rollout(seed, name, params=None, record=None, *, gaze=None):
         success = np.linalg.norm(room.data.qpos-room.route[-1]) < .38
         if success or room.travel >= 17-1e-8:
             break
-    return dict(seed=seed, success=int(success), requests=requests, hits=hits,
-                rmse=float(np.sqrt(np.mean(np.square(errors)))), information=gains,
-                distance=float(room.travel), steps=room.t, drifted=bool(peak),
-                recovery_steps=recovered)
+    result = dict(seed=seed, success=int(success), requests=requests, hits=hits,
+                  rmse=float(np.sqrt(np.mean(np.square(errors)))), information=gains,
+                  distance=float(room.travel), steps=room.t, drifted=bool(peak),
+                  recovery_steps=recovered)
+    if pricer:
+        # Compute in full-frame equivalents: 1.0 is one whole image processed.
+        result["compute"] = float(sum(pricer.costs))
+        result["compute_exact"] = float(sum(pricer.costs_exact))
+        result["compute_motion"] = float(sum(pricer.costs_motion))
+    return result
 
 
 def score(rows):
@@ -76,7 +106,8 @@ def tune():
         candidates.append(elite[-1].tolist())
     params = {"always": None, "never": None}
     for name, choices in [("fixed", [3, 5, 8, 12]),
-                          ("threshold", [.04, .08, .12, .2]), ("learned", candidates)]:
+                          ("threshold", [.04, .08, .12, .2]),
+                          ("change", [.1, .2, .35, .5, .75, 1., 1.5, 2.]), ("learned", candidates)]:
         params[name] = max(choices, key=lambda p: evaluate(name, p, range(40, 48)))
     return params
 
@@ -88,7 +119,8 @@ def summarize(rows):
     center = (p + z*z/(2*n))/(1+z*z/n)
     width = z*np.sqrt(p*(1-p)/n+z*z/(4*n*n))/(1+z*z/n)
     result = {key: float(np.mean([r[key] for r in rows]))
-              for key in ("success", "requests", "rmse", "information", "distance", "steps")}
+              for key in ("success", "requests", "rmse", "information", "distance", "steps",
+                          "compute", "compute_exact", "compute_motion") if key in rows[0]}
     result["wilson95"] = [max(0., center-width), min(1., center+width)]
     result["drifted"] = sum(r["drifted"] for r in rows)
     result["recovered"] = sum(r["recovery_steps"] is not None for r in rows)
@@ -101,7 +133,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     params = tune()
-    rows = {k: [rollout(i, k, p) for i in range(100, 132)] for k, p in params.items()}
+    rows = {k: [rollout(i, k, p, price=True) for i in range(100, 132)] for k, p in params.items()}
     summary = {k: summarize(v) for k, v in rows.items()}
     (args.out/"experiment.json").write_text(json.dumps(
         dict(params=params, summary=summary, trials=rows), indent=2)+"\n")
