@@ -44,6 +44,9 @@ def rollout(seed, name, params=None, record=None, *, gaze=None, price=False, bud
     errors, requests, gains, hits = [], 0, 0., 0
     peak, recovered = 0., None
     for _ in range(LIMIT):
+        if budget:
+            # The schedule sees whole frames of compute left, as it saw credits.
+            room.left = max(0, int(np.ceil(budget[1] - spent())))
         obs, command = room.plan()
         turn = obs.turn
         if gaze is not None:

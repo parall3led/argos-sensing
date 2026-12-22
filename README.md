@@ -56,7 +56,7 @@ of the image that has to be reprocessed and gave every schedule the same
 | Capture price | Best schedule in 14 frames | Captures | Mean position RMSE |
 |---|---|---:|---:|
 | One frame per capture | Uncertainty, 4 cm | 14.0 | 4.7 cm |
-| Changed tiles only | Every 2 steps | 20.7 | 3.8 cm |
+| Changed tiles only | Learned | 20.1 | 3.8 cm |
 | Changed tiles, last view moved by the inertial estimate | Uncertainty, 2 cm | 37.2 | 2.9 cm |
 
 **The same compute bought 2.7 times as many captures and 1.8 cm less error**
@@ -64,6 +64,12 @@ on maps 100–131 (paired 95% bootstrap interval −2.4 to −1.3 cm). All three
 rows reached the goal on all 32 maps. Capturing every step cost 12.4 frames
 for 41.3 captures. At 12 steps apart a capture costs nearly a full frame
 under every price, because the view has moved on.
+
+The gain holds under a stricter price. Charging a tile for a single moved
+pixel leaves 28.7 captures and 3.2 cm, still 1.5 cm below the flat price
+(−2.1 to −1.0 cm). There the learned schedule was the best of the four, at
+3.2 cm against 3.8 cm for the best fixed interval. Under the default price
+it matched capturing every step.
 
 Two things did not work. Exact reuse saves nothing: with sensor noise every
 tile differs, so its cost equals the flat price. A schedule that captures
@@ -73,9 +79,10 @@ than a fixed interval at equal compute, and worse under the flat price.
 The price is a model. It counts 8 × 8 tiles of a 160 × 96 simulated image
 that leave an 8-level deadband, with noise matched to a RealSense D455
 infrared recording. No perception pipeline runs on the pixels, and the size
-of the gain depends on how strictly a tile counts as changed.
+of the gain depends on how strictly a tile counts as changed
+([strict run](results/compute/strict/compute.json)).
 [How the price works](SPATIAL.md#pricing-a-capture-by-what-changed). Reproduce
-with `PYTHONPATH=src python -m argos_sensing.spatial.compute` (about four
+with `PYTHONPATH=src python -m argos_sensing.spatial.compute` (about seven
 minutes) and `python -m argos_sensing.spatial.compute_plot`.
 
 ### Try the 3D environment

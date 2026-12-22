@@ -128,7 +128,9 @@ the amount spent is below the budget, so a run can exceed it by less than one
 frame. Under the flat price this is the original benchmark. Fixed, uncertainty
 and view-change schedules are tuned on maps 40–47 for each price (every map
 reached, then lowest mean RMSE) and frozen for maps 100–131. The learned
-schedule is left out because one of its inputs is the remaining credits.
+rule is searched again for each price with the benchmark's population
+search (maps 0–15, finalists on 40–47), scored as success minus RMSE in
+metres. Its "remaining budget" input becomes whole frames of compute left.
 
 **Limits.** The cost is a count of changed tiles. No detector or tracker runs
 on the image, and the benchmark's corrections still come from the sparse
@@ -136,7 +138,8 @@ beacon detections. The scene is flat-shaded geometry with no texture, motion
 blur, exposure change or moving objects. Reprojection assumes a range image
 with every capture, a known camera height and a known pan. The 3-pixel rule
 and the one-pixel edge allowance are choices, and both lower the price.
-Charging a tile for a single moved pixel raises the motion price of
-capturing every step from 12.1 to 18.5 frames on maps 100–115. That is
-still under half the flat price of 41, but it no longer fits in 14 frames.
+Charging a tile for a single moved pixel (`--min-pixels 1`) raises the
+motion price of capturing every step from 12.1 to 18.5 frames on maps
+100–115, which no longer fits in 14 frames. The best schedule under that
+price reaches 3.2 cm with 28.7 captures, against 2.9 cm with 37.2.
 The interval reported covers variation across maps for one tuned setting.
