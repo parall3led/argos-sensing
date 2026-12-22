@@ -130,7 +130,8 @@ def tile_share(mask, tile, least=1):
 class Ingest:
     """Per-pixel reference with a deadband; reports the changed share of tiles."""
 
-    def __init__(self, deadband=DEADBAND, tile=TILE, least=MIN_PIXELS):
+    def __init__(self, deadband=DEADBAND, tile=TILE, least=None):
+        least = MIN_PIXELS if least is None else least  # read when built, so a run can set it
         self.deadband, self.tile, self.least = int(deadband), int(tile), int(least)
         self.reference = None
 
@@ -155,7 +156,8 @@ class MotionIngest:
     more than the deadband at an edge (see the one-pixel allowance below).
     """
 
-    def __init__(self, deadband=DEADBAND, tile=TILE, least=MIN_PIXELS):
+    def __init__(self, deadband=DEADBAND, tile=TILE, least=None):
+        least = MIN_PIXELS if least is None else least  # read when built, so a run can set it
         self.deadband, self.tile, self.least = int(deadband), int(tile), int(least)
         self.reference = self.depth = self.pose = None
 

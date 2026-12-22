@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 import numpy as np
 
+from . import change
 from .experiment import rollout
 from .world import BUDGET
 
@@ -58,6 +59,27 @@ def tune(pricing, frames=BUDGET, seeds=range(40, 48)):
     return best
 
 
+def learn(pricing, frames=BUDGET):
+    """Population search over the benchmark's linear request rule, scored
+    under a compute budget. Same search as the benchmark: ten candidates on
+    four maps for four generations (maps 0-15), then the best of four
+    finalists on maps 40-47."""
+    rng = np.random.default_rng(2026)
+
+    def fitness(w, seeds):
+        s = mean([rollout(i, "learned", w, budget=(pricing, frames)) for i in seeds])
+        return s["success"] - s["rmse"]
+    centre, spread = np.zeros(6), np.ones(6)
+    finalists = []
+    for generation in range(4):
+        population = rng.normal(centre, spread, (10, 6))
+        scores = [fitness(w, range(4*generation, 4*generation+4)) for w in population]
+        elite = population[np.argsort(scores)[-3:]]
+        centre, spread = elite.mean(0), elite.std(0)+.12
+        finalists.append(elite[-1].tolist())
+    return max(finalists, key=lambda w: fitness(w, range(40, 48)))
+
+
 def frontier(seeds):
     """Every setting with no limit on captures, priced all three ways."""
     return [dict(schedule=name, setting=p,
@@ -68,32 +90,37 @@ def frontier(seeds):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=Path("results/compute"))
+    parser.add_argument("--min-pixels", type=int, default=change.MIN_PIXELS,
+                        help="moved pixels needed to charge an 8x8 tile")
     args = parser.parse_args()
+    change.MIN_PIXELS = args.min_pixels
     args.out.mkdir(parents=True, exist_ok=True)
     held_out = range(100, 132)
     budgeted = {}
     for pricing in PRICINGS:
         params = tune(pricing)
+        params["learned"] = learn(pricing)
         budgeted[pricing] = {
             name: dict(setting=p, **mean([rollout(i, name, p, budget=(pricing, BUDGET))
                                            for i in held_out], trials=True))
             for name, p in params.items()}
     best = {pricing: min(rows.values(), key=lambda r: (-r["success"], r["rmse"]))
             for pricing, rows in budgeted.items()}
-    change = {pricing: dict(
+    versus = {pricing: dict(
         mean_rmse_change=best[pricing]["rmse"] - best["flat"]["rmse"],
         paired_bootstrap95=paired_interval(best["flat"]["rmse_by_map"],
                                            best[pricing]["rmse_by_map"]))
         for pricing in PRICINGS[1:]}
-    result = dict(budget_frames=BUDGET, maps=[held_out.start, held_out.stop-1],
-                  budgeted=budgeted, best_vs_flat=change, frontier=frontier(held_out))
+    result = dict(budget_frames=BUDGET, min_pixels=args.min_pixels, maps=[held_out.start, held_out.stop-1],
+                  budgeted=budgeted, best_vs_flat=versus, frontier=frontier(held_out))
     (args.out/"compute.json").write_text(json.dumps(result, indent=2)+"\n")
     for pricing, rows in budgeted.items():
         for name, r in rows.items():
-            print(f"{pricing:9s} {name:9s} setting {r['setting']:<5} success {r['success']:.2f} "
+            setting = "linear" if name == "learned" else r["setting"]
+            print(f"{pricing:9s} {name:9s} setting {setting:<6} success {r['success']:.2f} "
                   f"captures {r['requests']:5.1f} spent {spent(r, pricing):5.2f} "
                   f"rmse {100*r['rmse']:.1f} cm")
-    print(json.dumps(change, indent=2))
+    print(json.dumps(versus, indent=2))
 
 
 if __name__ == "__main__":

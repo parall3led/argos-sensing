@@ -108,3 +108,13 @@ def test_compute_budget_replaces_capture_credits():
     assert moved["compute_motion"] < BUDGET + 1
     small = rollout(100, "always", budget=("motion", 2))
     assert small["requests"] < moved["requests"] and small["compute_motion"] < 3
+
+
+def test_schedule_sees_frames_of_compute_left():
+    seen = []
+    def record(room, request, hits):
+        seen.append(room.left)
+    out = rollout(100, "always", record=record, budget=("motion", 3))
+    assert seen[0] <= 3 and min(seen) == 0
+    # Once nothing is left, no further capture is taken.
+    assert out["compute_motion"] < 4
