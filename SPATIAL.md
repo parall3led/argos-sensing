@@ -1,5 +1,8 @@
 # Indoor sensing experiment
 
+This is the three-room map, with known heading and a still scene. The
+[building stress test](BUILDING.md) removes both assumptions.
+
 ## Run the benchmark
 
 Install [the optional simulator dependencies](README.md#try-the-3d-environment).

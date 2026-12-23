@@ -1,7 +1,30 @@
 # Argos Sensing
 
-When is a camera image worth the cost? Argos compares sensing schedules in a
-**3D indoor MuJoCo simulator** and a [2D NumPy baseline](#2d-navigation).
+When is a camera image worth the cost? Argos compares sensing schedules in
+**3D indoor MuJoCo simulators** and a [2D NumPy baseline](#2d-navigation).
+
+![A robot crosses a twelve-room building with dark rooms, people and slippery floors, beside its camera view](results/building/building.gif)
+
+### What happens when sensing goes wrong?
+
+The three-room benchmark below stopped separating its best schedules: three of
+them reach every goal. The [building stress test](BUILDING.md) is harder. The
+robot must estimate its own heading across twelve furnished rooms while
+lights fail, people block the view, floors slip, beacons are misidentified
+and camera results arrive a second late.
+
+![Arrival rates over 96 unseen buildings by fault, schedule and missing ability](results/building/stress.png)
+
+**What the robot does with a result mattered more than when it asks for one.**
+Without the outlier gate, wrong matches cut arrivals from 97% to 16%. Without
+applying late results at the moment of capture, a one-second delay cut them
+from 99% to 15%. Each fault alone cost the full system at most 18 points. All
+five together left it at 42%.
+
+Scrub through runs by opening `results/building/replay.html` in a browser.
+[Design, intervals and limits](BUILDING.md).
+
+### The three-room benchmark
 
 ![Camera aiming comparison across 64 maps showing more detections and similar position error](results/gaze/comparison.png)
 
@@ -108,7 +131,7 @@ spend a capture with **Space**. **V** toggles the range image. **R** resets,
 **N** changes maps and **Q** exits. The interactive viewer allows free
 previews, so manual runs are excluded from the benchmark.
 
-[Experiment design and reproduction](SPATIAL.md) · [All 160 trials](results/spatial/experiment.json)
+[Three-room design and reproduction](SPATIAL.md) · [All 160 trials](results/spatial/experiment.json) · [Building stress test](BUILDING.md)
 
 ## 2D navigation
 

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Argos building replay</title>
+<meta name="claude:search" content="Interactive replay of a simulated indoor robot that navigates twelve-room buildings with faulty sensing. Pick a building and a version of the robot, then play or scrub the run on a floor plan beside its live 3D camera view. Dark navy layout with mint and blue paths. Also: robotics simulator, localization viewer, SLAM demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0e1c2c;--panel:#15293f;--line:#2b4560;--ink:#f4f8fd;--soft:#b4c5d8;--mint:#45e0be;--gold:#ffb468;--blue:#84acff;--pink:#e27a96;--red:#ff7b7b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:22px max(16px,3vw) 40px}
+h1{font:600 clamp(30px,5vw,44px)/1.05 "Barlow Condensed",Barlow,sans-serif;margin:0 0 6px}
+p{margin:0 0 16px;max-width:66ch;color:var(--soft)}
+canvas{display:block;width:100%}
+button,select{font:500 16px/1.2 Barlow,system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>Can the robot tell where it is?</h1>
+<p>It crosses a building with dark rooms, people, slippery floors, wrong beacon matches and camera results that arrive a second late. The robot steers by its estimate, never by its true position.</p>
+<style>
+.pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.pick label{color:var(--soft)}
+#systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+#systems button{text-align:left;padding:9px 12px}
+#systems small{display:block;font-size:14px;font-weight:400;color:var(--soft);margin-top:3px}
+#systems [aria-pressed=true]{background:#1f4a5a;border-color:var(--mint)}
+</style>
+<div class="pick"><label for="building">Building</label><select id="building"></select></div>
+<div id="systems" role="group" aria-label="Version of the robot"></div>
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:760px){.stage{grid-template-columns:minmax(0,1fr);gap:12px}}
+#view{border-radius:6px;border:3px solid transparent;background:#1c2c40;aspect-ratio:5/3}
+#view.shot{border-color:var(--gold)}
+#status{font-size:20px;font-weight:600;margin:10px 0 6px;min-height:30px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+dt{color:var(--soft);font-size:14px}dd{margin:0;font:600 25px/1.15 "Barlow Condensed",Barlow,sans-serif}
+#about{margin:18px 0 0;color:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:14px;color:var(--soft)}
+.key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+</style>
+<style>
+.time{margin-top:14px}
+#chart{height:120px;touch-action:none;cursor:ew-resize}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--mint)}
+.play{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#play{min-width:92px;background:var(--mint);border-color:var(--mint);color:#07231d;font-weight:600}
+#clock{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--soft)}
+.note{font-size:14px;margin:14px 0 0}
+</style>
+<div class="stage">
+<div><canvas id="plan" role="img" aria-label="Floor plan with the robot's true and estimated path"></canvas>
+<div class="key"><span><i style="background:var(--mint)"></i>True path</span><span><i style="background:var(--blue)"></i>Estimate and its 95% ellipse</span><span><i style="background:var(--gold)"></i>Beacon</span><span><i style="background:var(--pink)"></i>Person</span><span><i style="background:#132234;border:1px solid var(--line)"></i>Lights off</span><span>Dotted floor is slippery</span></div>
+<div class="time">
+<canvas id="chart" role="img" aria-label="Position error and claimed 95% bound over time"></canvas>
+<input type="range" id="scrub" min="0" value="0" step="1" aria-label="Time in the run">
+<div class="play"><button id="play">Play</button><button id="back" aria-label="Back one decision">Back</button><button id="next" aria-label="Forward one decision">Forward</button>
+<label for="speed" hidden>Speed</label><select id="speed"><option value="1">Real time</option><option value="3" selected>3× speed</option><option value="8">8× speed</option></select><span id="clock"></span></div>
+</div></div>
+<div><canvas id="view" width="240" height="144" role="img" aria-label="Robot camera view"></canvas>
+<div id="status" aria-live="off"></div>
+<dl><div><dt>Actual error</dt><dd id="err"></dd></div><div><dt>Robot claims</dt><dd id="claim"></dd></div><div><dt>Captures left</dt><dd id="left"></dd></div></dl>
+<p id="about"></p><p class="note" id="note"></p></div>
+</div>
+</main>
+<script src="replay-data.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),D=window.ARGOS,W=20,H=13.5,EYE=.78,FOV=D.fov;
+const C={mint:'#45e0be',gold:'#ffb468',blue:'#84acff',pink:'#e27a96',red:'#ff7b7b',ink:'#f4f8fd',soft:'#b4c5d8'};
+let map=0,sys=0,t=0,playing=false,last=0;
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Episodes are stored as centimetre deltas, one column per quantity.
+const open=c=>{let s=0;return c.map(v=>(s+=v)/100)};
+const runs=D.maps.map(m=>m.runs.map(r=>({...r,col:null})));
+const run=()=>{const r=runs[map][sys];if(!r.col){r.col={};for(const k in r.steps)r.col[k]=open(r.steps[k]);r.people=r.people.map(open)}return r};
+const size=(c,h)=>{const k=Math.min(devicePixelRatio||1,2),w=c.clientWidth;c.width=w*k;c.height=(h||w*(H+.3)/(W+.3))*k;const g=c.getContext('2d');g.setTransform(k,0,0,k,0,0);return g};
+const say=r=>r.outcome==='arrived'?`Arrived in ${Math.round(r.n/4)} s`:r.outcome==='mistaken'?`Stopped ${r.off.toFixed(1)} m from the goal`:'Never got there';
+
+function plan(){
+ const c=$('plan'),g=size(c),k=c.clientWidth/(W+.3),m=D.maps[map],r=run(),q=r.col,X=x=>(x+.15)*k,Y=y=>(H+.15-y)*k;
+ const box=(b,f)=>{g.fillStyle=f;g.fillRect(X(b[0]-b[2]),Y(b[1]+b[3]),2*b[2]*k,2*b[3]*k)};
+ const dot=(x,y,s,f)=>{g.fillStyle=f;g.beginPath();g.arc(X(x),Y(y),s,0,7);g.fill()};
+ m.lights.forEach((l,i)=>{const x=(i%4+.5)*5,y=((i/4|0)+.5)*4.5;box([x,y,2.5,2.25],l<1?'#132234':'#27476a');
+  if(m.grip[i]<1){g.fillStyle='#7f9dbb';for(let a=-2.1;a<2.2;a+=.6)for(let b=-1.8;b<1.9;b+=.6)g.fillRect(X(x+a)-.7,Y(y+b)-.7,1.6,1.6)}});
+ m.boxes.slice(m.walls).forEach(b=>box(b,b[4]>1?'#8a7a6d':'#5f6570'));
+ m.boxes.slice(0,m.walls).forEach(b=>box(b,'#7d9bb8'));
+ g.strokeStyle=C.mint;g.lineWidth=2;g.beginPath();g.arc(X(m.goal[0]),Y(m.goal[1]),.42*k,0,7);g.stroke();
+ g.fillStyle=C.ink;g.font=`500 ${Math.max(11,.42*k)}px Barlow,sans-serif`;g.textAlign='center';g.fillText('Goal',X(m.goal[0]),Y(m.goal[1]-.95));
+ m.beacons.forEach(b=>dot(b[0],b[1],Math.max(3,.13*k),C.gold));
+ for(let i=0;i<r.people.length;i+=2)dot(r.people[i][t],r.people[i+1][t],.22*k,C.pink);
+ for(const [a,b,f] of [['x','y',C.mint],['ex','ey',C.blue]]){g.strokeStyle=f;g.lineWidth=Math.max(2,.08*k);g.lineJoin='round';g.beginPath();for(let i=0;i<=t;i++)g.lineTo(X(q[a][i]),Y(q[b][i]));g.stroke()}
+ // Ellipse from the stored covariance, axes a and b in metres.
+ g.save();g.translate(X(q.ex[t]),Y(q.ey[t]));g.rotate(-q.tilt[t]);g.strokeStyle=C.blue;g.lineWidth=2;g.fillStyle='rgba(132,172,255,.18)';g.beginPath();g.ellipse(0,0,q.a[t]*k,q.b[t]*k,0,0,7);g.fill();g.stroke();g.restore();
+ const h=q.yaw[t]+q.pan[t];g.fillStyle='rgba(244,248,253,.14)';g.beginPath();g.moveTo(X(q.x[t]),Y(q.y[t]));g.arc(X(q.x[t]),Y(q.y[t]),2.2*k,-h-FOV/2,-h+FOV/2);g.fill();
+ dot(q.x[t],q.y[t],.2*k,C.mint);
+ (r.seen[t]||[]).forEach(([i,ok])=>{const b=m.beacons[i];g.strokeStyle=ok?C.mint:C.red;g.lineWidth=2.5;g.setLineDash(ok?[]:[5,4]);g.beginPath();g.moveTo(X(q.ex[t]),Y(q.ey[t]));g.lineTo(X(b[0]),Y(b[1]));g.stroke();g.setLineDash([]);g.beginPath();g.arc(X(b[0]),Y(b[1]),.3*k,0,7);g.stroke()});
+}
+
+// Camera: all pixels in a column share one horizontal direction, so walls and
+// people are intersected once per column and only heights vary by row.
+const N=240,M=144,G=$('view').getContext('2d'),I=G.createImageData(N,M);
+function view(){
+ const m=D.maps[map],r=run(),q=r.col,px=q.x[t],py=q.y[t],h=q.yaw[t]+q.pan[t],c=Math.cos(h),s=Math.sin(h),f=2*Math.tan(FOV/2)/N,P=I.data;
+ const lit=(x,y)=>m.lights[Math.min(2,Math.max(0,y/4.5|0))*4+Math.min(3,Math.max(0,x/5|0))]<1?.5:1;
+ for(let i=0;i<N;i++){
+  const u=(i-N/2)*f,dx=c+s*u,dy=s-c*u,hit=[];
+  m.boxes.forEach((b,j)=>{const ax=(b[0]-b[2]-px)/dx,bx=(b[0]+b[2]-px)/dx,ay=(b[1]-b[3]-py)/dy,by=(b[1]+b[3]-py)/dy,x0=Math.min(ax,bx),y0=Math.min(ay,by),a=Math.max(x0,y0),e=Math.min(Math.max(ax,bx),Math.max(ay,by));
+   if(a<e&&e>0&&a>0)hit.push([a,e,b[4],j<m.walls?0:1,x0>y0?-Math.sign(dx):0,x0>y0?0:-Math.sign(dy)])});
+  for(let k=0;k<r.people.length;k+=2){const ox=px-r.people[k][t],oy=py-r.people[k+1][t],A=dx*dx+dy*dy,B=ox*dx+oy*dy,Q=B*B-A*(ox*ox+oy*oy-.0484);if(Q>0){const a=(-B-Math.sqrt(Q))/A;if(a>0)hit.push([a,(-B+Math.sqrt(Q))/A,1.7,2,(ox+dx*a)/.22,(oy+dy*a)/.22])}}
+  hit.sort((a,b)=>a[0]-b[0]);
+  const balls=m.beacons.filter(b=>{const ox=b[0]-px,oy=b[1]-py;return ox*dx+oy*dy>0&&Math.abs(ox*dy-oy*dx)<.11*Math.hypot(dx,dy)});
+  for(let j=0;j<M;j++){
+   const v=(M/2-j)*f;let T=1e9,R=28,g=44,B=64,n=0,x,y;
+   if(v<0){T=-EYE/v;x=px+dx*T;y=py+dy*T;const line=Math.min(x-Math.floor(x),y-Math.floor(y))<.03;[R,g,B]=line?[119,156,178]:[64,86,108];n=.23}
+   for(const o of hit){if(o[0]>T)break;const z=EYE+v*o[0];
+    if(z>=0&&z<=o[2]){T=o[0];n=o[4]*.16-o[5]*.12;[R,g,B]=o[3]===2?[226,122,150]:o[3]?[150,132,118]:z<.14?[43,62,90]:Math.abs(z-1.25)<.04?[81,216,201]:[123,160,195];break}
+    if(v<0&&z>o[2]){const a=(o[2]-EYE)/v;if(a<o[1]&&a<T){T=a;n=.23;[R,g,B]=o[3]===2?[226,122,150]:o[3]?[150,132,118]:[123,160,195];break}}}
+   for(const b of balls){const ox=px-b[0],oy=py-b[1],oz=EYE-b[2],A=dx*dx+dy*dy+v*v,E=ox*dx+oy*dy+oz*v,Q=E*E-A*(ox*ox+oy*oy+oz*oz-.01);if(Q>0){const a=(-E-Math.sqrt(Q))/A;if(a>0&&a<T){T=a;n=((ox+dx*a)*.16-(oy+dy*a)*.12+(oz+v*a)*.23)*10;[R,g,B]=[255,165,58]}}}
+   let w=1;if(T<1e8)w=(.86+n)/(1+.08*T*Math.hypot(dx,dy,v))*lit(px+dx*T,py+dy*T);
+   const o=4*(j*N+i);P[o]=R*w;P[o+1]=g*w;P[o+2]=B*w;P[o+3]=255}}
+ G.putImageData(I,0,0);
+}
+
+function chart(){
+ const c=$('chart'),g=size(c,120),r=run(),q=r.col,w=c.clientWidth,top=Math.min(3,Math.max(.6,...q.err)),X=i=>i/Math.max(1,r.n-1)*(w-16)+8,Y=e=>104-Math.min(e,top)/top*82;
+ g.fillStyle='rgba(132,172,255,.22)';g.beginPath();g.moveTo(X(0),Y(0));q.a.forEach((a,i)=>g.lineTo(X(i),Y(a)));g.lineTo(X(r.n-1),Y(0));g.fill();
+ g.strokeStyle=C.mint;g.lineWidth=2;g.beginPath();q.err.forEach((e,i)=>g.lineTo(X(i),Y(e)));g.stroke();
+ r.shots.forEach(i=>{g.fillStyle=C.gold;g.fillRect(X(i)-1,107,2.5,9)});r.bumps.forEach(i=>{g.fillStyle=C.red;g.fillRect(X(i)-1,107,2,4)});
+ g.fillStyle=C.soft;g.font='14px Barlow,sans-serif';g.fillText(`Position error, up to ${top.toFixed(1)} m`,8,14);
+ g.strokeStyle=C.ink;g.lineWidth=1.5;g.beginPath();g.moveTo(X(t),18);g.lineTo(X(t),118);g.stroke();
+}
+function draw(){
+ const r=run(),q=r.col,seen=r.seen[t]||[],bad=seen.filter(s=>!s[1]).length,good=seen.length-bad;
+ plan();view();chart();$('scrub').value=t;$('view').classList.toggle('shot',r.shots.includes(t));
+ let s=['Driving',C.soft];
+ if(t===r.n-1)s=[say(r),r.outcome==='arrived'?C.mint:C.red];
+ else if(seen.length)s=[(good?`${good} ${good>1?'sightings':'sighting'} used`:'')+(good&&bad?', ':'')+(bad?`${bad} rejected`:''),good?C.mint:C.red];
+ else if(r.bumps.includes(t))s=['Touching a wall',C.red];else if(r.waits.includes(t))s=['Waiting for a person',C.pink];
+ else if(r.shots.includes(t))s=['Capture taken',C.gold];else if(r.stops.includes(t))s=['Stopped to look',C.gold];
+ $('status').textContent=s[0];$('status').style.color=s[1];
+ $('err').textContent=q.err[t].toFixed(2)+' m';$('claim').textContent='±'+q.a[t].toFixed(2)+' m';$('left').textContent=D.budget-r.shots.filter(i=>i<=t).length;
+ $('clock').textContent=`${(t/4).toFixed(1)} of ${((r.n-1)/4).toFixed(1)} s`;
+}
+function menu(){
+ $('systems').replaceChildren(...runs[map].map((r,i)=>{const b=document.createElement('button'),s=document.createElement('small');b.textContent=r.name;s.textContent=say(r);b.append(s);b.setAttribute('aria-pressed',i===sys);b.onclick=()=>{sys=i;load()};return b}));
+}
+function load(start=0){const r=run();$('about').textContent=r.about;t=Math.min(start,r.n-1);$('scrub').max=r.n-1;menu();draw()}
+function play(on){playing=on;$('play').textContent=on?'Pause':'Play';if(on){if(t>=run().n-1)t=0;last=performance.now();requestAnimationFrame(tick)}}
+function tick(now){if(!playing)return;const step=250/$('speed').value;if(now-last>=step){const n=Math.min(4,Math.floor((now-last)/step));last+=n*step;if(now-last>500)last=now;t=Math.min(run().n-1,t+n);draw();if(t>=run().n-1)return play(false)}requestAnimationFrame(tick)}
+const go=v=>{play(false);t=Math.max(0,Math.min(run().n-1,v));draw()};
+D.maps.forEach((m,i)=>$('building').add(new Option('Map '+m.seed,i)));
+$('building').onchange=e=>{map=+e.target.value;load()};
+$('scrub').oninput=e=>go(+e.target.value);$('play').onclick=()=>play(!playing);$('back').onclick=()=>go(t-1);$('next').onclick=()=>go(t+1);
+const drag=e=>{if(e.buttons||e.type==='pointerdown'){const b=$('chart').getBoundingClientRect();go(Math.round((e.clientX-b.left-8)/(b.width-16)*(run().n-1)))}};
+$('chart').onpointerdown=drag;$('chart').onpointermove=drag;
+addEventListener('keydown',e=>{if(/INPUT|SELECT|BUTTON/.test(e.target.tagName))return;if(e.key===' '){e.preventDefault();play(!playing)}else if(e.key==='ArrowRight')go(t+1);else if(e.key==='ArrowLeft')go(t-1)});
+$('note').textContent=D.note;
+const ro=new ResizeObserver(()=>{plan();chart()});ro.observe($('plan'));
+load(still?0:40);document.fonts?.ready.then(draw);
+}
+</script></body></html>
