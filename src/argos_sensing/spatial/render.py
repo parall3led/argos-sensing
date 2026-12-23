@@ -19,24 +19,28 @@ def label(draw, xy, text, size=17, color=LIGHT, bold=False, anchor="la"):
     draw.text(xy, text, fill=color, font=font, anchor=anchor)
 
 
-def camera(room, width=320, height=192, depth=False):
-    """Cast pinhole rays through MuJoCo geometry and shade the nearest surfaces."""
+def cast(model, data, eye, heading, width, height, body=1):
+    """Pinhole rays from `eye` and what each one hits: geom ids (-1 for
+    nothing), ranges, surface normals and world points."""
     y, x = np.mgrid[:height, :width]
     u = (x-width/2)*np.tan(FOV/2)*2/width
     v = (height/2-y)*np.tan(FOV/2)*2/width
-    c, s = np.cos(room.pan), np.sin(room.pan)
+    c, s = np.cos(heading), np.sin(heading)
     rays = np.stack([c+s*u, s-c*u, v], axis=-1).reshape(-1, 3)
     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
     ids = np.empty(len(rays), np.int32)
     depths = np.empty(len(rays))
     normals = np.empty_like(rays)
-    mj.mj_multiRay(room.model, room.data, room.eye, rays.ravel(), None, True, 1,
+    mj.mj_multiRay(model, data, eye, rays.ravel(), None, True, body,
                    ids, depths, normals.ravel(), len(rays), 30.)
-    if depth:
-        return np.where(depths >= 0, depths, np.nan).reshape(height, width)
-    xyz = room.eye + rays*depths[:, None]
+    return ids, depths, normals, eye + rays*depths[:, None]
+
+
+def shoot(room, width=320, height=192):
+    """Shaded colour image and range image, NaN where a ray hits nothing."""
+    ids, depths, normals, xyz = cast(room.model, room.data, room.eye, room.pan, width, height)
     floor = ids == 0
-    rgb = np.full_like(rays, [123, 160, 195])
+    rgb = np.full_like(xyz, [123, 160, 195])
     rgb[ids < 0] = [28, 44, 64]
     rgb[floor] = [64, 86, 108]
     rgb[floor & (np.mod(xyz[:, :2], 1).min(axis=1) < .025)] = [119, 156, 178]
@@ -45,8 +49,12 @@ def camera(room, width=320, height=192, depth=False):
     rgb[ids >= room.first] = [255, 165, 58]
     shade = (.86 + normals @ [.16, -.12, .23]) / (1+.08*depths)
     shade[ids < 0] = 1
-    pixels = np.clip(rgb*shade[:, None], 0, 255).astype(np.uint8)
-    return Image.fromarray(pixels.reshape(height, width, 3))
+    pixels = np.clip(rgb*shade[:, None], 0, 255).astype(np.uint8).reshape(height, width, 3)
+    return Image.fromarray(pixels), np.where(depths >= 0, depths, np.nan).reshape(height, width)
+
+
+def camera(room, width=320, height=192, depth=False):
+    return shoot(room, width, height)[1 if depth else 0]
 
 
 def replay(folder, params):
