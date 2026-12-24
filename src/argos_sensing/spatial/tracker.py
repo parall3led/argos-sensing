@@ -49,6 +49,7 @@ class Tracker:
         if not trust.learn:
             self.p[3:] = 0
         self.log = []                  # per decision: odometry, bump, pan, state after it
+        self.fresh = 0                # results of captures before this step are ignored
         self.recent = []              # was each of the last few sightings accepted?
         self.accepted = self.rejected = self.doubts = 0
 
@@ -103,6 +104,8 @@ class Tracker:
     def receive(self, step, detections, beacons):
         """Use the result of the capture taken at `step`. Returns, for each
         detection, whether it was accepted."""
+        if step < self.fresh:
+            return [False]*len(detections)
         late = self.trust.rewind and step < len(self.log)-1
         x, p, pan = (*self.log[step][4:], self.log[step][3]) if late else (self.x, self.p, self.log[step][3])
         start = x, p
@@ -132,6 +135,12 @@ class Tracker:
             self.x, self.p = x, p
             self.log[-1][4:] = x, p
         return used
+
+    def restart(self, x, p):
+        """Take on another estimate. Captures from before it no longer apply."""
+        self.x, self.p = np.array(x), np.array(p)
+        self.log[-1][4:] = self.x, self.p
+        self.fresh, self.recent = len(self.log)-1, []
 
     @property
     def sigma(self):
