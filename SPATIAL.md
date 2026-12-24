@@ -1,8 +1,104 @@
-# Indoor sensing experiment
+# Three-room benchmark
+
+This is the three-room map, with known heading and a still scene. The
+[building stress test](BUILDING.md) removes both assumptions.
+
+## Results
+
+### Schedules
+
+![Map 100 with true and estimated paths alongside the simulated camera](results/spatial/indoor.gif)
+
+The robot crosses three rooms on inertial estimates. A paid capture can
+correct drift when a mapped beacon is visible. The white lines indicate the
+camera's field of view. The preview is for observers only.
+
+![Goal success, camera use and position error across 32 unseen layouts](results/spatial/comparison.png)
+
+On these 32 layouts, fixed, uncertainty-triggered and learned sensing each
+reached the goal 32 times. The learned schedule averaged **1.16 captures**
+versus **2.13** for the uncertainty trigger. Its mean position RMSE was
+**0.218 m** versus **0.128 m**. Choose the metric that matters for the task.
+A perfect sample score has a 95% Wilson interval of roughly 89–100%.
+
+### Does learning where to look help?
+
+![Camera aiming comparison across 64 maps showing more detections and similar position error](results/gaze/comparison.png)
+
+**Learned aiming found beacons on six more captures.** Tracking accuracy
+was nearly identical.
+
+We held capture timing fixed at every 12 steps and changed only the camera
+target. We searched 16 linear scoring rules on maps 0–7, then froze the
+best rule and compared it with aiming at the nearest mapped beacon. The
+rule uses estimated range, required rotation and predicted beacon coverage.
+It cannot see the true pose or which beacons are behind walls.
+
+| Camera target | Arrivals on maps 200–263 | Captures with detections | Mean position RMSE |
+|---|---:|---:|---:|
+| Nearest beacon | 64/64 | 200/256 | 13.39 cm |
+| Learned score | 64/64 | 206/256 | 13.40 cm |
+
+Six additional detections produced no clear tracking benefit. The paired
+95% bootstrap interval for the change in mean error spans −1.19 to +1.22 cm.
+This interval covers map variation for one fitted rule. Run
+`PYTHONPATH=src python -m argos_sensing.spatial.gaze` after setup to reproduce
+the [paired results](results/gaze/scores.json).
+
+Regenerate the chart with `PYTHONPATH=src python -m argos_sensing.spatial.gaze_plot`.
+
+### What should a capture cost?
+
+Every result above charges one credit per capture. A pipeline that carries
+change between frames does work in proportion to what moved, so a second
+look at nearly the same view is cheap. We priced each capture by the share
+of the image that has to be reprocessed and gave every schedule the same
+14 frames of compute.
+
+![Position error against compute for three capture prices](results/compute/frontier.png)
+
+| Capture price | Best schedule in 14 frames | Captures | Mean position RMSE |
+|---|---|---:|---:|
+| One frame per capture | Uncertainty, 4 cm | 14.0 | 4.7 cm |
+| Changed tiles only | Learned | 20.1 | 3.8 cm |
+| Changed tiles, last view moved by the inertial estimate | Uncertainty, 2 cm | 37.2 | 2.9 cm |
+
+**The same compute bought 2.7 times as many captures and 1.8 cm less error**
+on maps 100–131 (paired 95% bootstrap interval −2.4 to −1.3 cm). All three
+rows reached the goal on all 32 maps. Capturing every step cost 12.4 frames
+for 41.3 captures. At 12 steps apart a capture costs nearly a full frame
+under every price, because the view has moved on.
+
+The gain holds under a stricter price. Charging a tile for a single moved
+pixel leaves 28.7 captures and 3.2 cm, still 1.5 cm below the flat price
+(−2.1 to −1.0 cm). There the learned schedule was the best of the four, at
+3.2 cm against 3.8 cm for the best fixed interval. Under the default price
+it matched capturing every step.
+
+The reprojection that prices a capture can also correct the estimate.
+Lining the last image up with the new one before the beacon update took the
+best schedule from 2.9 cm to 2.4 cm in the same 14 frames (−0.6 to −0.4 cm).
+It helps only when captures are close together: at every 5 steps the gain
+is 0.5 cm, and at every 12 there is none, because the two views share too
+little. The search itself is not charged to the budget.
+
+Two things did not work. Exact reuse saves nothing: with sensor noise every
+tile differs, so its cost equals the flat price. A schedule that captures
+when the mapped beacons should have moved across the image was no better
+than a fixed interval at equal compute, and worse under the flat price.
+
+The price is a model. It counts 8 × 8 tiles of a 160 × 96 simulated image
+that leave an 8-level deadband, with noise matched to a RealSense D455
+infrared recording. No perception pipeline runs on the pixels, and the size
+of the gain depends on how strictly a tile counts as changed
+([strict run](results/compute/strict/compute.json)).
+[How the price works](#pricing-a-capture-by-what-changed). Reproduce
+with `PYTHONPATH=src python -m argos_sensing.spatial.compute` (about seven
+minutes) and `python -m argos_sensing.spatial.compute_plot`.
 
 ## Run the benchmark
 
-Install [the optional simulator dependencies](README.md#try-the-3d-environment).
+Install [the optional simulator dependencies](README.md#try-it).
 Run these commands from the repository root. The benchmark and rendering work
 without a display. Choose a new output folder to preserve the published run.
 

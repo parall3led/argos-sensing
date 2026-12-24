@@ -67,9 +67,15 @@ RANGE_NOISE = .045  # metres, the benchmark's beacon range noise
 def frame(room, seed, noisy=True, step=None):
     """Grey image and range image for the room's true pose and pan."""
     step = room.t if step is None else step
-    from .render import camera  # render imports the experiment module
-    grey = np.asarray(camera(room, WIDTH, HEIGHT).convert("L"), dtype=np.float64)
-    depth = np.nan_to_num(camera(room, WIDTH, HEIGHT, depth=True), nan=FAR)
+    from .render import shoot  # render imports the experiment module
+    image, depth = shoot(room, WIDTH, HEIGHT)
+    return degrade(image, depth, seed, step, noisy)
+
+
+def degrade(image, depth, seed, step, noisy=True):
+    """Grey image and range image as the sensor would report them."""
+    grey = np.asarray(image.convert("L"), dtype=np.float64)
+    depth = np.nan_to_num(depth, nan=FAR)
     if noisy:
         grey = grey + sensor_noise(seed, step, grey.shape)
         rng = np.random.default_rng([int(seed), int(step), 456])
