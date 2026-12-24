@@ -21,8 +21,24 @@ applying late results at the moment of capture, a one-second delay cut them
 from 99% to 15%. Each fault alone cost the full system at most 18 points. All
 five together left it at 42%.
 
+### Can it find its way back?
+
+![The same building before and after recovery, with every fault on](results/building/recovery.gif)
+
+Most failed runs got lost with about 20 of 30 captures left, then spent them
+learning almost nothing. [Recovery](RECOVERY.md) tracks many places the robot
+might be and uses walls as a sensor: a bump rules out open floor, and driving
+on freely rules out having crossed a wall. On 192 fresh buildings with every
+fault on, **arrivals rose from 51% to 87%** (paired 95% interval +29 to +44
+points).
+
+With recovery on, capturing only when it should tell the robot enough reached
+89% of goals with 15 captures. A fixed interval of 12 decisions reached 87%
+with 26. Saving captures for when the robot is lost did not help.
+
 Scrub through runs by opening `results/building/replay.html` in a browser.
-[Design, intervals and limits](BUILDING.md).
+[Stress test design and limits](BUILDING.md) ·
+[Recovery, with what did not work](RECOVERY.md).
 
 ### The three-room benchmark
 

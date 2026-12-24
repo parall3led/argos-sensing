@@ -3,7 +3,8 @@
 The [three-room benchmark](SPATIAL.md) gives the robot its heading, a still
 scene and a camera that never lies. This one takes those away. It asks which
 onboard abilities keep a robot on course as each kind of sensing fault is
-switched on.
+switched on. A follow-up, [Finding the way back](RECOVERY.md), explains most of
+the failures below and fixes many of them.
 
 ## Run it
 
@@ -17,7 +18,8 @@ python -m argos_sensing.spatial.stress_plot      # chart and GIF
 python -m argos_sensing.spatial.replay_web       # browser replay
 ```
 
-On two CPU cores the benchmark took 28 minutes and pricing about 10. Pass `--out` to keep the published results. Open
+On two CPU cores the benchmark took 28 minutes and pricing about 10. Pass `--out` to keep the published results. The replay is
+built from the [recovery](RECOVERY.md) results as well. Open
 `results/building/replay.html` in a browser to scrub through runs. It needs no
 server.
 
@@ -170,5 +172,4 @@ image noise does not grow with it, which flatters the dark-room price.
 - People follow fixed routes, stop for the robot and never step aside.
 - Navigation is one hand-written rule. With everything on, all 49 timeouts had
   spent every capture, and the robot was touching something in a quarter of
-  their decisions. A better way to recover, or to save captures for it, could
-  change these numbers.
+  their decisions. [Recovery](RECOVERY.md) addresses this.
