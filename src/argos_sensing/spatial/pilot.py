@@ -10,6 +10,7 @@ import numpy as np
 
 from .building import (BEARING_STD, BUDGET, COLS, DOOR, DT, FOV, GRID, PAN_RATE, RADIUS, REACH, ROWS,
                        SHIFTS, SPEED, SPIN, detect_chance, range_std, room_of)
+from .particles import Particles
 from .tracker import Tracker, Trust, wrap
 
 MARGIN = DOOR - RADIUS - .05     # sideways room in a doorway, metres
@@ -28,6 +29,11 @@ class Policy:
     pause: float | None = .1
     adapt: bool = True           # learn which rooms return detections
     trust: Trust = field(default_factory=Trust)
+    # Recovery, off by default so that the published stress test repeats.
+    walls: bool = False          # keep a particle filter that uses walls as a sensor
+    feel: bool = False           # after a bump, try again to one side
+    look: bool = False           # when stuck, stop and look where it would help (needs `walls`)
+    reserve: int = 0             # captures kept back for that
 
 
 class Pilot:
@@ -41,6 +47,10 @@ class Pilot:
         self.asked = {}              # captures without a result yet: step -> expected beacons
         self.reverse = self.waited = self.holds = 0
         self.place = self.person = None
+        self.particles = Particles(layout, self.tracker.x, self.tracker.p) if policy.walls else None
+        self.doubted = self.resets = 0
+        self.sweep, self.looked, self.looks, self.looking = [], -99, 0, False
+        self.tries, self.free = 0, 0   # bumps in a row, decisions driven since the last
         self.done = False
 
     # ---------- looking ----------
@@ -92,6 +102,13 @@ class Pilot:
             way.append(way[-1] + SHIFTS[self.map.follow[tuple(way[-1])]])
         points = (np.array(way)+.5)*GRID
         carrot = self.map.goal if len(points) < 5 else points[4]
+        if self.policy.feel and self.tries > 1:
+            # Feel for the opening: a little to one side, then the other, then
+            # further out each time, but no further than the estimate may be off.
+            ahead = (carrot-x[:2])/max(np.linalg.norm(carrot-x[:2]), .1)
+            offset = .2*(self.tries//2)*(1 if self.tries % 2 else -1)
+            limit = min(2*self.tracker.sigma, 1.)
+            carrot = carrot + min(max(offset, -limit), limit)*np.array([-ahead[1], ahead[0]])
         error = wrap(np.arctan2(*(carrot-x[:2])[::-1]) - x[2])
         if self.person and abs(self.person[1]) < 1.6:
             # Pass whoever is ahead on the side closer to the route.
@@ -118,7 +135,7 @@ class Pilot:
 
     def _request(self, gain, door):
         kind, setting = self.policy.schedule, self.policy.setting
-        if kind == "never" or not self.left:
+        if kind == "never" or self.left <= self.policy.reserve:
             return False
         if kind == "always":
             return True
@@ -139,8 +156,53 @@ class Pilot:
         return [1, min(t.sigma*5, 3), min(np.degrees(np.sqrt(t.p[2, 2]))/3, 3), min(gain/2, 3),
                 self.left/BUDGET, min(self.since/20, 2), float(door is not None)]
 
+    def _plan_sweep(self, most=4):
+        """Pans worth a capture, judged from many guesses at where the robot is."""
+        cloud, plan = self.particles, self.map
+        k = cloud.rng.choice(len(cloud.w), 16, p=cloud.w)
+        pans = self.pan + np.arange(8)*np.pi/4
+        hits = np.zeros((len(k), len(pans), len(plan.beacons)))
+        for a, pose in enumerate(cloud.s[k, :3]):
+            d = plan.beacons[:, :2] - pose[:2]
+            r = np.hypot(*d.T)
+            chance = detect_chance(r, 0.)*(self.seen/(self.seen+self.missed))[self.rooms]
+            chance = chance*(r < REACH)*plan.sees(pose[:2], plan.beacons)
+            off = wrap(np.arctan2(d[:, 1], d[:, 0]) - pose[2] - pans[:, None])
+            hits[a] = (np.abs(off) < FOV/2-.05)*chance
+        chosen, left = [], np.ones((len(k), len(plan.beacons)))
+        while len(chosen) < min(most, self.left):
+            worth = (hits*left[:, None]).sum(-1).mean(0)
+            best = int(np.argmax(worth))
+            if worth[best] < .3:
+                break
+            chosen.append(float(pans[best]))
+            left = left*(1-hits[:, best])
+        return sorted(chosen, key=lambda p: abs(wrap(p-self.pan)))
+
+    def _sweep(self):
+        """Stand still, turn to each planned pan in turn and capture there."""
+        if not self.sweep:                        # wait for the last results
+            return 0., 0., 0., False
+        turn = float(np.clip(wrap(self.sweep[0]-self.pan), -PAN_RATE, PAN_RATE))
+        steady = abs(turn) < .05
+        if steady:
+            self.sweep.pop(0)
+            self.asked[self.t] = []
+            self.left -= 1
+        self.pan += turn
+        return 0., 0., turn, steady
+
     def decide(self):
         """One decision: (speed, spin, pan change, capture?)."""
+        if self.policy.look and self.left and not self.sweep and not self.reverse and self.t-self.looked > 40 and \
+                (self.tries > 1 or self.particles.share < .5):
+            self.sweep, self.looked = self._plan_sweep(), self.t
+            self.looks += bool(self.sweep)
+            self.looking = bool(self.sweep)
+        if self.looking:
+            if self.sweep or self.asked:
+                return self._sweep()
+            self.looking, self.tries = False, 0
         speed, spin, near, door = self._steer()
         risk, place = self._risk(near, door)
         if place != self.place:
@@ -153,7 +215,7 @@ class Pilot:
             speed, spin = -.35, 0.
         # Stop only if looking can help and there is budget to look with.
         best = self.gain(bearings, added, [aim])[0] if len(ids) else 0.
-        useful = self.left and best > .3
+        useful = self.left > self.policy.reserve and best > .3
         hold = (self.policy.pause is not None and risk > self.policy.pause and self.waited < PATIENCE
                 and (useful or self.asked) and not self.reverse)
         if hold:
@@ -181,8 +243,12 @@ class Pilot:
         """Fold one packet into the estimate. Returns accepted detections."""
         self.tracker.predict(packet, self.pan)
         self.person = packet.person
+        self.free += packet.rolled > .1
         if packet.bump and not packet.blocked and not self.reverse:
-            self.reverse = 3
+            self.reverse = 3 + (min(self.tries//2, 3) if self.policy.feel else 0)
+            self.tries, self.free = self.tries+1, 0
+        elif self.free > 8:
+            self.tries = 0
         self.t += 1
         self.since += 1
         used = []
@@ -194,4 +260,23 @@ class Pilot:
                 (self.seen if i in found else self.missed)[self.rooms[i]] += 1
             if any(flags):
                 self.since = 0
+        if self.particles:
+            self._second_opinion(packet)
         return used
+
+    def _second_opinion(self, packet):
+        """Drop the filter's estimate once the particles have left it."""
+        cloud, x = self.particles, self.tracker.x
+        cloud.move(packet, self.pan)
+        for step, detections in packet.results:
+            cloud.see(step, detections, self.map.beacons)
+        if self.t % 4 == 0:
+            cloud.share = cloud.best()[2]
+        self.doubted = self.doubted+1 if cloud.support(x[:2]) < .1 else 0
+        # Pushing at the same spot is reason enough to change estimates.
+        if self.doubted >= 2 or (self.tries > 1 and self.free == 0 and packet.bump and self.reverse > 2):
+            best, spread, share = cloud.best()
+            if share > .25:
+                self.tracker.restart(best, spread)
+                self.doubted = 0
+                self.resets += 1

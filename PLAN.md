@@ -51,6 +51,15 @@ Start with a simple batched actor-critic and PPO as a practical baseline. Before
 5. **Hardware experiments** — expose a narrow action interface for sensing cadence or safe motion choices on a robot, with a conventional estimator retained as a baseline and fallback.
 6. **Generalization research** — train across many sensor profiles and environments, then test on held-out noise patterns and hardware.
 
+**Where this stands (December 2026).** Stage 1 is done in 2D and in the
+[three-room 3D map](SPATIAL.md). Stage 2 has delayed readings, missed
+detections and changing conditions in the [building stress test](BUILDING.md).
+Policies still have no learned memory. Stage 3 has started: the filter learns
+gyro bias, wheel scale and when to distrust itself, and
+[recovery](RECOVERY.md) uses walls as a sensor. No calibration actions exist
+yet. Stages 4 to 6 have not started. The browser replay planned above is
+`results/building/replay.html`.
+
 At every stage preserve a fast inner loop. Use a cheap training model, periodic richer evaluation, and held-out scenarios. Profile before parallelizing further. Add vectorized native code or a compiled simulator only if profiling shows simulation dominates policy learning.
 
 ## Research questions

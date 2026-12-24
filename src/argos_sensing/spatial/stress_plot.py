@@ -87,14 +87,9 @@ class Scene:
     def box(self, draw, x, y, w, h, fill):
         draw.rectangle([self.xy((x-w, y+h)), self.xy((x+w, y-h))], fill=fill)
 
-    def __call__(self, world, pilot, action, packet, used):
+    def floor(self, draw, world, pilot, used):
+        """The building from above, with both paths and what was just seen."""
         plan, pose, x = world.layout, world.pose, pilot.tracker.x
-        im = Image.new("RGB", (1180, 532), BG)
-        draw = ImageDraw.Draw(im)
-        label(draw, (30, 22), f"ARGOS   /   {self.title}", 25, bold=True)
-        label(draw, (1150, 28), f"{world.t*.25:05.2f} s", 18, MINT, anchor="ra")
-        label(draw, (30, 74), "FLOOR PLAN", 14, MUTED, True)
-        label(draw, (664, 74), "CAMERA", 14, MUTED, True)
         for i, light in enumerate(world.lights):
             c = (np.array([i % COLS, i//COLS])+.5)*CELL
             self.box(draw, *c, *CELL/2, "#24405c" if light == 1 else "#132234")
@@ -111,6 +106,9 @@ class Scene:
         draw.circle(self.xy(plan.goal), 11, outline=MINT, width=2)
         for p in world.people:
             draw.circle(self.xy(p), .22*self.k, PINK)
+        if pilot.particles:
+            for p in pilot.particles.s[::6, :2]:
+                draw.circle(self.xy(p), 1.6, "#ffe08a")
         self.path.append(self.xy(pose))
         self.belief.append(self.xy(x))
         for line, colour in ((self.path, MINT), (self.belief, BLUE)):
@@ -128,6 +126,16 @@ class Scene:
         for i, ok in used:
             draw.line([self.belief[-1], self.xy(plan.beacons[i])], MINT if ok else RED, 2)
             draw.circle(self.xy(plan.beacons[i]), 7, outline=MINT if ok else RED, width=2)
+
+    def __call__(self, world, pilot, action, packet, used):
+        pose, x = world.pose, pilot.tracker.x
+        im = Image.new("RGB", (1180, 532), BG)
+        draw = ImageDraw.Draw(im)
+        label(draw, (30, 22), f"ARGOS   /   {self.title}", 25, bold=True)
+        label(draw, (1150, 28), f"{world.t*.25:05.2f} s", 18, MINT, anchor="ra")
+        label(draw, (30, 74), "FLOOR PLAN", 14, MUTED, True)
+        label(draw, (664, 74), "CAMERA", 14, MUTED, True)
+        self.floor(draw, world, pilot, used)
         im.paste(shoot(world, 486, 292)[0], (664, 104))
         if action[3]:
             draw.rectangle((663, 103, 1150, 396), outline=GOLD, width=3)
@@ -163,17 +171,22 @@ def replay(folder, data, seed, condition="everything"):
     last = ImageDraw.Draw(scene.frames[-1])
     last.rectangle((660, 444, 1170, 476), fill=BG)
     label(last, (664, 448), outcome["outcome"].capitalize(), 20, MINT if outcome["arrived"] else RED, True)
-    # One palette for the whole run, with room kept for the small bright marks.
-    sample = Image.new("RGB", (1180, 532*3), BG)
-    for i, f in enumerate((scene.frames[0], scene.frames[len(scene.frames)//2])):
-        sample.paste(f, (0, 532*i))
-    for i, colour in enumerate((MINT, BLUE, GOLD, PINK, RED, LIGHT, MUTED)):
-        sample.paste(colour, (i*160, 532*2, i*160+160, 532*3))
-    palette = sample.quantize(128)
-    frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in [*scene.frames[:-1:2], scene.frames[-1]]]
-    frames[0].save(folder/"building.gif", save_all=True, append_images=frames[1:],
-                   duration=[170]*(len(frames)-1)+[1800], loop=0)
+    animate(folder/"building.gif", [*scene.frames[:-1:2], scene.frames[-1]])
     return outcome
+
+
+def animate(path, images, pause=170):
+    """Save a GIF with one palette, keeping room for the small bright marks."""
+    w, h = images[0].size
+    sample = Image.new("RGB", (w, 3*h), BG)
+    for i, f in enumerate((images[0], images[len(images)//2])):
+        sample.paste(f, (0, h*i))
+    for i, colour in enumerate((MINT, BLUE, GOLD, PINK, RED, LIGHT, MUTED)):
+        sample.paste(colour, (i*160, 2*h, i*160+160, 3*h))
+    palette = sample.quantize(128)
+    frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in images]
+    frames[0].save(path, save_all=True, append_images=frames[1:],
+                   duration=[pause]*(len(frames)-1)+[1800], loop=0)
 
 
 if __name__ == "__main__":
