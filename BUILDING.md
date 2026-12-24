@@ -3,25 +3,17 @@
 The [three-room benchmark](SPATIAL.md) gives the robot its heading, a still
 scene and a camera that never lies. This one takes those away. It asks which
 onboard abilities keep a robot on course as each kind of sensing fault is
-switched on. A follow-up, [Finding the way back](RECOVERY.md), explains most of
-the failures below and fixes many of them.
+switched on.
 
-## Run it
+![A robot crosses a twelve-room building with every fault on, beside its camera view](results/building/building.gif)
 
-From the repository root, after [installing the simulator](README.md#try-the-3d-environment):
+**What the robot does with a result mattered more than when it asks for one.**
+Without rejecting wrong matches, or without applying late results at the moment
+of capture, arrivals fall from 97–99% to about 15%. Each fault alone costs the
+full system at most 18 points. All five together leave it at 42%.
 
-```sh
-export PYTHONPATH=src
-python -m argos_sensing.spatial.stress           # tune, then 96 held-out buildings
-python -m argos_sensing.spatial.building_view    # price each capture
-python -m argos_sensing.spatial.stress_plot      # chart and GIF
-python -m argos_sensing.spatial.replay_web       # browser replay
-```
-
-On two CPU cores the benchmark took 28 minutes and pricing about 10. Pass `--out` to keep the published results. The replay is
-built from the [recovery](RECOVERY.md) results as well. Open
-`results/building/replay.html` in a browser to scrub through runs. It needs no
-server.
+A follow-up, [Finding the way back](RECOVERY.md), explains most of those
+failures and fixes many of them.
 
 ## The building
 
@@ -173,3 +165,18 @@ image noise does not grow with it, which flatters the dark-room price.
 - Navigation is one hand-written rule. With everything on, all 49 timeouts had
   spent every capture, and the robot was touching something in a quarter of
   their decisions. [Recovery](RECOVERY.md) addresses this.
+
+## Run it
+
+From the repository root, after [installing the simulator](README.md#try-it):
+
+```sh
+export PYTHONPATH=src
+python -m argos_sensing.spatial.stress           # tune, then 96 held-out buildings
+python -m argos_sensing.spatial.building_view    # price each capture
+python -m argos_sensing.spatial.stress_plot      # chart and GIF
+python -m argos_sensing.spatial.replay_web       # browser replay, with recovery
+```
+
+On two CPU cores the benchmark took 28 minutes and pricing about 10. Pass
+`--out` to keep the published results.
