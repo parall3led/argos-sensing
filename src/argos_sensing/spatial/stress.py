@@ -92,7 +92,7 @@ def score(rows):
     return float(np.mean([r["arrived"] - .1*min(r["rmse"], 1.) for r in rows]))
 
 
-def learn(pool, condition="everything"):
+def learn(pool, condition="everything", extra=None):
     """Population search over a linear request rule, on maps apart from the
     tuning maps. Twelve candidates share eight maps in each of six generations."""
     rng = np.random.default_rng(2026)
@@ -100,7 +100,7 @@ def learn(pool, condition="everything"):
     for g in range(6):
         population = rng.normal(centre, spread, (12, FEATURES))
         maps = TRAIN[8*g:8*g+8]
-        jobs = [(s, condition, Policy("learned", tuple(w))) for w in population for s in maps]
+        jobs = [(s, condition, Policy("learned", tuple(w), **(extra or {}))) for w in population for s in maps]
         rows = pool.map(_job, jobs, chunksize=4)
         fitness = [score(rows[i*8:i*8+8]) for i in range(len(population))]
         elite = population[np.argsort(fitness)[-4:]]
