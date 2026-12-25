@@ -30,7 +30,8 @@ intervals, the limits and what did not work.
 
 *The [three-room map](SPATIAL.md). Left, the true path and the robot's own
 estimate. Right, the 3D view from its camera, drawn for people watching. The
-robot gets only the beacons it detects when it spends a capture.*
+robot steers by inertial sensing, plus any beacons it detects when it spends a
+capture.*
 
 | | [2D navigation](NAVIGATION_2D.md) | [Three rooms](SPATIAL.md) | [Building](BUILDING.md) |
 |---|---|---|---|
