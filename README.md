@@ -26,6 +26,12 @@ intervals, the limits and what did not work.
 
 ## Three simulators
 
+![A robot crossing three rooms: its true and estimated paths on the map, beside the 3D view from its camera](results/spatial/indoor.gif)
+
+*The [three-room map](SPATIAL.md). Left, the true path and the robot's own
+estimate. Right, the 3D view from its camera, drawn for people watching. The
+robot gets only the beacons it detects when it spends a capture.*
+
 | | [2D navigation](NAVIGATION_2D.md) | [Three rooms](SPATIAL.md) | [Building](BUILDING.md) |
 |---|---|---|---|
 | World | Open square | Three rooms in a row | Twelve furnished rooms |
