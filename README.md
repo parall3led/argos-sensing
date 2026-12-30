@@ -1,5 +1,10 @@
 # Argos Sensing
 
+![A small robot crosses a dark building seen from above, surrounded by a cloud of orange dots, and reaches a green ring](docs/lost-robot.webp)
+
+*The second half of the recovery run below, drawn in 3D. Orange dots are the robot's 1,200 guesses at where it is,
+the white light is where its camera points, and the green ring is the goal. Everything here is simulated.*
+
 **When is a camera image worth its cost, and what should a robot do when its
 sensors let it down?** Argos is a set of simulators for answering that with
 measurements.
