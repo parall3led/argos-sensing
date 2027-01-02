@@ -1,2 +1,2 @@
-numpy>=1.24
-matplotlib>=3.7
+# The 2D world. Installs this folder, so that `python -m argos_sensing...` works from anywhere.
+-e .

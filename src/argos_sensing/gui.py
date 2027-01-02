@@ -6,8 +6,7 @@ Opens a window showing:
   - Rolling success-rate + sensing-rate plot over the last 400 episodes.
   - Sliders for the knobs that matter: sensor noise, bias probability,
     drop probability, sense budget.
-  - Policy picker: fixed-rate / uncertainty-threshold (live-settable k and
-    threshold via sliders).
+  - Policy picker: fixed-rate / uncertainty-threshold (threshold on a slider).
   - Pause / Resume / Reset buttons. Keyboard: `space` pause, `r` reset.
 
 No extra deps beyond numpy + matplotlib. Needs an interactive backend

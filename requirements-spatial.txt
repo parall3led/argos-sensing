@@ -1,3 +1,2 @@
--r requirements.txt
-mujoco==4.1.0
-Pillow>=10.4
+# The 3D simulators as well. Versions are in pyproject.toml.
+-e .[spatial]

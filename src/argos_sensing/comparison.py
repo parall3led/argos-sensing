@@ -46,5 +46,7 @@ def render(folder):
 
 
 if __name__ == "__main__":
-    import sys
-    render(Path(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_dir", type=Path)
+    render(parser.parse_args().run_dir)
