@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Everything that has to hold before a push. Runs on your own machine, about a
-# minute on two cores. Results files are only read.
+# Everything that has to hold before a push. Runs on your own machine, in well
+# under a minute on two cores. Results files are only read.
 #   scripts/check.sh          tests, page numbers, a sample of published trials, every command
 #   scripts/check.sh all      the same, but replays every published building trial
 set -euo pipefail
@@ -32,5 +32,8 @@ for name in experiment gaze compute alignment stress building_view diagnose reco
             gaze_plot compute_plot stress_plot recovery_plot unmapped_plot replay_web render viewer; do
   "$python" -m argos_sensing.spatial.$name --help >/dev/null || { echo "$name does not start" >&2; exit 1; }
 done
-[ -z "$(git status --porcelain -- results)" ] || { echo "note: results/ has uncommitted changes" >&2; }
 echo "All checks passed."
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Note: these files are not committed, so what was checked is not exactly what a push would send:" >&2
+  git status --short >&2
+fi
