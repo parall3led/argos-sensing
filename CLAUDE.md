@@ -2,13 +2,16 @@
 
 Simulators for when a camera image is worth its cost, and what a robot should do when its sensors fail. Start with
 [README.md](README.md). Each simulator has its own page: [2D](NAVIGATION_2D.md), [three rooms](SPATIAL.md),
-[building](BUILDING.md) and [recovery](RECOVERY.md). [HARDWARE.md](HARDWARE.md) is a design. Everything here is simulation.
+[building](BUILDING.md), [recovery](RECOVERY.md) and [out-of-date maps](UNMAPPED.md). [HARDWARE.md](HARDWARE.md) is a design. Everything here is simulation.
 
 ## Checks
 ```sh
 python -m pip install -r requirements-spatial.txt pytest      # Python 3.12
-PYTHONPATH=src python -m pytest -q                            # seconds
+python -m pytest -q                                           # seconds
+scripts/check.sh                                              # all of it, before a push
 ```
+There is no GitHub CI. `scripts/check.sh` runs the tests, checks the numbers on the pages against `results/`, and
+repeats a sample of published runs, which have to match exactly. `scripts/install-hook.sh` runs it on every push.
 
 ## Fairness
 - **The robot never sees its true position.** The simulator holds the truth, the pilot gets a sensor packet, the evaluator compares.
@@ -19,7 +22,9 @@ PYTHONPATH=src python -m pytest -q                            # seconds
 ## Experiments
 - Give paired intervals, and write down what did not work. Several findings here are negative, and they stay.
 - The experiment commands overwrite `results/` unless you pass `--out`. Use `--out` unless you mean to replace published numbers.
-- The stress test takes about 30 minutes and recovery about an hour on two cores. Try a change on a small run first.
+- On two cores the stress test takes about 13 minutes, out-of-date maps 30 and recovery up to an hour. Try a change on a small run first.
+- New behaviour goes behind a switch on `Policy` that is off by default, so that published runs still repeat.
+- Maps already used: 0–143 training, 1000–1095 tuning, 2000–2095, 3000–3191 and 4000–4191 tests. Take new ones for a new test.
 - When a result changes, update its page, the README table and the figure together.
 
 ## What counts as done

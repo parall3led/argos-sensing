@@ -245,7 +245,7 @@ its value at that capture. The temperature (0.1) was chosen on maps 40–47.
 |---|---:|---:|---:|
 | Every step | 3.0 cm | 2.5 cm | −0.7 to −0.4 cm |
 | Every 2 steps | 3.8 cm | 3.1 cm | −0.8 to −0.5 cm |
-| Every 5 steps | 6.4 cm | 5.9 cm | −0.9 to −0.1 cm |
+| Every 5 steps | 6.4 cm | 5.9 cm | −0.9 to −0.05 cm |
 | Every 12 steps | 13.2 cm | 13.5 cm | −0.4 to +1.1 cm |
 | Uncertainty, 2 cm | 2.9 cm | 2.4 cm | −0.6 to −0.4 cm |
 

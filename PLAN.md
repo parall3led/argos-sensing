@@ -56,8 +56,9 @@ Start with a simple batched actor-critic and PPO as a practical baseline. Before
 detections and changing conditions in the [building stress test](BUILDING.md).
 Policies still have no learned memory. Stage 3 has started: the filter learns
 gyro bias, wheel scale and when to distrust itself, and
-[recovery](RECOVERY.md) uses walls as a sensor. No calibration actions exist
-yet. Stages 4 to 6 have not started. The browser replay planned above is
+[recovery](RECOVERY.md) uses walls as a sensor, and the robot
+[corrects its own map](UNMAPPED.md) when it touches furniture that is not on it.
+No calibration actions exist yet. Stages 4 to 6 have not started. The browser replay planned above is
 `results/building/replay.html`.
 
 At every stage preserve a fast inner loop. Use a cheap training model, periodic richer evaluation, and held-out scenarios. Profile before parallelizing further. Add vectorized native code or a compiled simulator only if profiling shows simulation dominates policy learning.

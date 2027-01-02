@@ -11,7 +11,7 @@ from .pilot import Policy
 from .render import BG, BLUE, GOLD, LIGHT, MINT, MUTED, label
 from .stress import ABLATIONS, rollout
 
-PINK, RED = "#e27a96", "#ff6b6b"
+PINK, RED, VIOLET = "#e27a96", "#ff6b6b", "#cd78d7"
 NAMES = {"clean": "No faults", "dark": "Dark\nrooms", "people": "People", "mismatch": "Wrong\nmatches",
          "delay": "Late\nresults", "slip": "Slippery\nfloors", "everything": "All five\nat once"}
 TITLES = {"never": "Wheels and gyro only", "fixed": "Fixed interval", "threshold": "Uncertainty",
@@ -99,6 +99,8 @@ class Scene:
                         draw.circle(self.xy(c+[a, b]), 1.4, "#6f8fb0")
         for (a, b, w, h), z in zip(plan.furniture, plan.heights):
             self.box(draw, a, b, w, h, "#8a7a6d" if z > .5 else "#5b5f69")
+        for box in world.strangers:
+            self.box(draw, *box, VIOLET)
         for wall in plan.walls:
             self.box(draw, *wall, "#7d9bb8")
         for b in plan.beacons:
@@ -109,6 +111,8 @@ class Scene:
         if pilot.particles:
             for p in pilot.particles.s[::6, :2]:
                 draw.circle(self.xy(p), 1.6, "#ffe08a")
+        for x0, y0, w, h in pilot.found:           # what the robot has put on its own map
+            draw.rectangle([self.xy((x0-w, y0+h)), self.xy((x0+w, y0-h))], outline=LIGHT, width=2)
         self.path.append(self.xy(pose))
         self.belief.append(self.xy(x))
         for line, colour in ((self.path, MINT), (self.belief, BLUE)):
