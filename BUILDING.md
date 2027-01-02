@@ -97,14 +97,20 @@ chart, and they do not cover variation from tuning again.
 |---|---|---:|---:|
 | Outlier gate | Wrong matches | 97% → 16% | −89 to −73 points |
 | Rewinding | Late results | 99% → 15% | −92 to −77 points |
-| Bias learning | None | 99% → 69% | −40 to −21 points |
-| Bias learning | Slippery floors | 81% → 36% | −56 to −33 points |
+| Bias learning | None | 99% → 68% | −41 to −22 points |
+| Bias learning | Slippery floors | 81% → 26% | −66 to −44 points |
 | Wall-aware aim | Slippery floors | 81% → 66% | −25 to −6 points |
 | Wall-aware aim | People | 93% → 83% | −17 to −2 points |
 
 The gate and rewinding showed no clear cost when their fault is absent. Fixed-interval
 and expected-information schedules stayed within three points of each other
 with no faults and under each fault alone.
+
+The bias-learning rows were corrected in January 2027. Self-doubt used to widen
+the wheel scale even when learning was off, which let the filter learn it
+after all. The first version understated what bias learning is worth, most of all
+on slippery floors (36% then, 26% now). No other number changed when the whole
+benchmark ran again.
 
 **Faults compound.** One at a time, the five faults cost the full system 0, 2,
 5, 6 and 18 points. Those add up to 31. Together they cost 57, leaving 42%
@@ -114,7 +120,7 @@ place.
 **The filter knows when it is unsure, except on bad floors.** The truth lay
 inside the claimed 95% ellipse on 97–99% of decisions without slipping, 84%
 with slippery floors and 82% with everything on. Without bias learning it was
-65% even with no faults.
+63% even with no faults.
 
 **Three abilities showed no clear benefit.** Removing self-doubt,
 stop-and-look or room memory gave intervals that include zero in every
@@ -157,6 +163,7 @@ image noise does not grow with it, which flatters the dark-room price.
 ## Limits
 
 - The robot is a disc on a flat floor with an exact pan encoder and a perfect map.
+  [When the map is out of date](UNMAPPED.md) takes the perfect map away.
 - Beacons are spheres with known positions. No detector runs on the image. The
   chance of a detection is a formula of range, light and blur.
 - Fault strengths are choices, not measurements. Only the stereo geometry
@@ -178,5 +185,5 @@ python -m argos_sensing.spatial.stress_plot      # chart and GIF
 python -m argos_sensing.spatial.replay_web       # browser replay, with recovery
 ```
 
-On two CPU cores the benchmark took 28 minutes and pricing about 10. Pass
+On two CPU cores the benchmark took 13 minutes and pricing about 10. Pass
 `--out` to keep the published results.
