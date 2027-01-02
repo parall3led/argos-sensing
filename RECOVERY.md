@@ -130,6 +130,9 @@ interval of 12, which reached 167 of 192 with 26.1 captures, arrivals are level
 tied on the tuning maps, so the choice between them was close to a coin toss.
 This comparison was only run with all five faults on.
 
+**Expect less than 89% on new buildings.** On the 192 maps of the
+[out-of-date map test](UNMAPPED.md), with the map right, the same system reached 82%.
+
 ## Development record
 
 All on training maps with every fault on, schedule fixed at every 12
@@ -172,8 +175,9 @@ reached 76, 80 and 86 of 96. An assumed wrong-match share of 0.1, 0.25 and 0.4 r
 
 ## Limits
 
-- The floor plan and furniture are exact. An unmapped chair would count as
-  evidence against the truth.
+- The floor plan and furniture are exact. An unmapped chair counts as evidence
+  against the truth. [When the map is out of date](UNMAPPED.md) measures how much
+  that costs and repairs most of it.
 - Contact is a yes or no with no direction. A real bumper gives more.
 - The filter assumes a wrong-match share close to the simulated one.
 - An arrival still means the robot stopped within 0.6 m of the goal.

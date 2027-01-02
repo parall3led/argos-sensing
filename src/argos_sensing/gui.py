@@ -6,8 +6,7 @@ Opens a window showing:
   - Rolling success-rate + sensing-rate plot over the last 400 episodes.
   - Sliders for the knobs that matter: sensor noise, bias probability,
     drop probability, sense budget.
-  - Policy picker: fixed-rate / uncertainty-threshold (live-settable k and
-    threshold via sliders).
+  - Policy picker: fixed-rate / uncertainty-threshold (threshold on a slider).
   - Pause / Resume / Reset buttons. Keyboard: `space` pause, `r` reset.
 
 No extra deps beyond numpy + matplotlib. Needs an interactive backend
@@ -145,10 +144,11 @@ def run_gui(seed: int = 0, steps_per_frame: int = 1) -> None:
         env.cfg.bias_prob = float(s_bias.val)
         env.cfg.drop_prob = float(s_drop.val)
         new_budget = int(s_budget.val)
-        # If the budget was increased mid-episode, bump remaining too.
+        # A new budget applies to the episode in progress, less what it has spent.
         if new_budget != env.cfg.sense_budget:
+            spent = env.cfg.sense_budget - env.sense_remaining
             env.cfg.sense_budget = new_budget
-            env.sense_remaining[:] = np.minimum(env.sense_remaining + 0, new_budget)
+            env.sense_remaining[:] = np.maximum(new_budget - spent, 0)
         state["unc"].cfg.trace_threshold = float(s_thr.val)
 
     def chosen_policy():
@@ -169,6 +169,7 @@ def run_gui(seed: int = 0, steps_per_frame: int = 1) -> None:
             "drop_prob": float(s_drop.val),
             "sense_budget": int(s_budget.val),
         })
+        env2.event_sink = sink       # or the rolling plot stops here
         state["env"] = env2
         state["belief"] = bel2
         state["fixed"] = FixedRateAgent(1, FixedRateConfig(period=4))

@@ -3,12 +3,11 @@
 This is what the recovery work was built from. It uses maps 0-143 and reads
 the simulator's truth, so it explains runs and never feeds a decision.
 """
-import argparse
 from dataclasses import replace
 from multiprocessing import Pool
-from pathlib import Path
 import numpy as np
 
+from . import options
 from .building import REACH, room_of
 from .recovery import BEFORE, RECOVERY
 from .stress import rollout, save
@@ -55,11 +54,9 @@ def digest(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/building"))
-    args = parser.parse_args()
+    args = options.parser(__doc__, "results/building").parse_args()
     result = dict(maps=[MAPS.start, MAPS.stop-1], lost_beyond=LOST)
-    with Pool(2) as pool:
+    with Pool(args.workers) as pool:
         for name, policy in (("before", BEFORE), ("recovery", replace(BEFORE, **RECOVERY))):
             rows = pool.map(watch, [(s, policy) for s in MAPS], chunksize=4)
             result[name] = dict(digest(rows), runs_detail=rows)

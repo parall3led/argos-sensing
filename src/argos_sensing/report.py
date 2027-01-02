@@ -1,7 +1,7 @@
 """Generate a self-contained REPORT.md from a run directory.
 
-Embeds curves.png + replay.gif, headline metrics table, and a three-policy
-comparison from eval.json (when present).
+Embeds curves.png + replay.gif, headline metrics table, the analyzer's notes
+and the held-out comparison from eval.json (when present).
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from .events import summarize_events
+from .learnings import analyze, write_run_observations
 
 
 def _read_metrics(run_dir: Path) -> dict[str, list[str]]:
@@ -34,7 +35,7 @@ def generate(run_dir: Path) -> Path:
     obs_md = ""
     obs_path = run_dir / "observations.md"
     if obs_path.exists():
-        obs_md = obs_path.read_text().strip()
+        obs_md = obs_path.read_text().split("## Notable")[-1].strip()
 
     last = -1
     final_return = float(m["mean_return"][last]) if m.get("mean_return") else 0.0
@@ -77,13 +78,13 @@ def generate(run_dir: Path) -> Path:
         "",
     ]
 
-    # Three-policy comparison table from eval.json if present.
-    eval_path = run_dir / "eval.json"
+    # Comparison table from eval.json if present.
+    eval_path, eval_data = run_dir / "eval.json", []
     if eval_path.exists():
         eval_data = json.loads(eval_path.read_text())
         # Group by (policy, profile).
         lines += [
-            "## Held-out evaluation (three-policy comparison)",
+            "## Held-out evaluation",
             "",
             "Noise profiles are `(odom_std, landmark_std, bias_scale)` and are not "
             "encountered during training in this exact form.",
@@ -113,7 +114,7 @@ def generate(run_dir: Path) -> Path:
         "",
         "## Interpreting these numbers",
         "",
-        _interpret(config, final_success, final_sensing, succ_rate_all),
+        _interpret(config, final_success, final_sensing, eval_data),
         "",
     ]
     report_path = run_dir / "REPORT.md"
@@ -121,48 +122,33 @@ def generate(run_dir: Path) -> Path:
     return report_path
 
 
-def _interpret(config, final_success, final_sensing, succ_rate_all) -> str:
-    bits: list[str] = []
-    pol = config.get("policy", "?")
-    if final_success >= 0.6:
-        bits.append(
-            f"The `{pol}` policy converged to a success rate of "
-            f"{final_success:.0%} on the training-time noise mix — the agent "
-            "reaches the goal most of the time within the 80-step cap."
-        )
-    elif final_success >= 0.3:
-        bits.append(
-            f"The `{pol}` policy achieved partial success ({final_success:.0%}); "
-            "the learning curve rises but has not saturated."
-        )
-    else:
-        bits.append(
-            f"The `{pol}` policy did not learn a competent nav strategy "
-            f"({final_success:.0%} success). Likely causes: lr too small, "
-            "entropy bonus pinning the sense prob high, or distance shaping "
-            "too weak relative to crash penalty."
-        )
-    if final_sensing > 0:
-        bits.append(
-            f"At the end of training the policy spends roughly {final_sensing:.2f} "
-            "of its step budget on sensing — the sign of a nontrivial tradeoff "
-            "between cost (per-sense) and information gain (EKF correction)."
-        )
-    bits.append(
-        "The three-policy evaluation table (above) shows whether learned "
-        "sensing beats fixed-rate / uncertainty-threshold baselines on held-out "
-        "sensor profiles. Expect REINFORCE to do best on profiles close to the "
-        "training distribution and lose to the uncertainty-threshold baseline "
-        "on extreme out-of-distribution noise, where a model-based rule "
-        "generalizes better than a learned reflex."
-    )
-    return "\n\n".join(bits)
+def _interpret(config, final_success, final_sensing, eval_data) -> str:
+    """What the numbers above say, and nothing they do not."""
+    bits = [
+        f"The `{config.get('policy', '?')}` policy ended training at {final_success:.0%} success on the "
+        f"training-time noise mix, asking for a reading on {final_sensing:.0%} of its steps."
+    ]
+    if eval_data:
+        profiles = list(dict.fromkeys(tuple(r["profile"]) for r in eval_data))
+        for policy in dict.fromkeys(r["policy"] for r in eval_data):
+            rates = [r["success_rate"] for r in eval_data if r["policy"] == policy]
+            best = sum(
+                max(r["success_rate"] for r in eval_data if tuple(r["profile"]) == p)
+                <= next(r["success_rate"] for r in eval_data if r["policy"] == policy and tuple(r["profile"]) == p)
+                for p in profiles
+            )
+            bits.append(
+                f"- `{policy}`: {min(rates):.0%} to {max(rates):.0%} success across the held-out profiles, "
+                f"highest or tied on {best} of {len(profiles)}."
+            )
+    return "\n".join([bits[0], "", *bits[1:]]) if len(bits) > 1 else bits[0]
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("run_dir", type=Path)
     args = p.parse_args()
+    write_run_observations(analyze(args.run_dir), args.run_dir)
     out = generate(args.run_dir)
     print(f"Report written: {out}")
 

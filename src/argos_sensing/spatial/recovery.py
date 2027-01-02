@@ -4,12 +4,11 @@ Adds recovery to the building stress test and measures each part of it.
 Schedules are tuned again on maps 1000-1095 with recovery on. Everything is
 then frozen for maps 3000-3191, which nothing else has used.
 """
-import argparse
 from dataclasses import replace
 from multiprocessing import Pool
-from pathlib import Path
 import numpy as np
 
+from . import options
 from .building import BUDGET, CONDITIONS, LIMIT
 from .pilot import Policy
 from .stress import GRID, compare, learn, runs, save, score, summarize
@@ -41,10 +40,7 @@ def tune(pool):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/building"))
-    parser.add_argument("--workers", type=int, default=2)
-    args = parser.parse_args()
+    args = options.parser(__doc__, "results/building").parse_args()
     parts, schedules = {}, {}
     with Pool(args.workers) as pool:
         for condition in CONDITIONS:

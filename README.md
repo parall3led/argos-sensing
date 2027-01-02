@@ -21,6 +21,7 @@ places the robot thinks it may be.*
 |---|---|
 | **What matters most when sensing goes wrong?** | Handling results well. Without rejecting wrong matches, or without applying late results at the moment of capture, arrivals fall from 97–99% to about 15%. [Stress test](BUILDING.md) |
 | **Can a lost robot find its way back?** | Usually. Treating walls as a sensor lifts arrivals from 51% to 87% with every fault on. [Recovery](RECOVERY.md) |
+| **What if someone moved the furniture?** | It has to correct its own map. Adding what it touches lifts arrivals from 50% to 75% with every fault on and twelve pieces missing from the map, and from 86% to 99% with no other fault. [Out-of-date maps](UNMAPPED.md) |
 | **When should it take a picture?** | When the picture should tell it enough. That reached 89% of goals with 15 captures, against 87% with 26 on a fixed interval. [Recovery](RECOVERY.md#which-schedule-now-that-the-robot-can-recover) |
 | **What should a picture cost?** | Only what changed since the last one. The same compute then buys 2.7 times as many captures and cuts position error from 4.7 to 2.9 cm. [Three rooms](SPATIAL.md#what-should-a-capture-cost) |
 | **Does learning where to look help?** | Not measurably. It found beacons on six more captures out of 256, with the same position error. [Three rooms](SPATIAL.md#does-learning-where-to-look-help) |
@@ -74,6 +75,15 @@ and checks each one against the floor plan. A bump rules out open floor.
 Driving on freely rules out having crossed a wall. Saving captures for later,
 the first idea tried, did not help. [Diagnosis, design and what did not work](RECOVERY.md)
 
+## When the map is wrong
+
+![The same building twice. Without map repair the robot jams against a box that is not on its map. With it, the robot touches the box once and drives round.](results/building/unmapped.gif)
+
+Recovery trusts the floor plan, so a box that someone has moved in stops it.
+Now a touch that no wall explains goes onto the robot's own copy of the map
+(white squares) and it plans a new route.
+[How it works, results and limits](UNMAPPED.md)
+
 ## Try it
 
 Python 3.12, from the repository root:
@@ -82,7 +92,6 @@ Python 3.12, from the repository root:
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-spatial.txt pytest
-export PYTHONPATH=src
 ```
 
 **Watch a run.** Download the repository and open
@@ -112,12 +121,18 @@ benchmark.
 python -m pytest -q                              # seconds
 python -m argos_sensing.spatial.experiment       # three rooms
 python -m argos_sensing.spatial.compute          # capture pricing, about 7 minutes
-python -m argos_sensing.spatial.stress           # building stress test, about 30 minutes
-python -m argos_sensing.spatial.recovery         # recovery, about an hour
+python -m argos_sensing.spatial.stress           # building stress test, about 13 minutes
+python -m argos_sensing.spatial.recovery         # recovery, under an hour
+python -m argos_sensing.spatial.unmapped         # out-of-date maps, about 30 minutes
 ```
 
-Times are for two CPU cores. These commands overwrite the published results
-unless you pass `--out`.
+Times are for two CPU cores. Every command uses all the cores it finds, and the
+results do not depend on how many. They overwrite the published results unless
+you pass `--out`.
+
+**Check everything** before a push with `scripts/check.sh`: the tests, the numbers
+on these pages against the saved results, and a sample of published runs, which
+have to repeat exactly. `scripts/install-hook.sh` makes `git push` do that for you.
 
 ## Find your way around
 
@@ -125,6 +140,7 @@ unless you pass `--out`.
 |---|---|
 | [BUILDING.md](BUILDING.md) | The twelve-room world, its sensor models and faults, the ablations |
 | [RECOVERY.md](RECOVERY.md) | Why runs failed, how recovery works, the development record |
+| [UNMAPPED.md](UNMAPPED.md) | Furniture that is not on the map, and how the robot corrects it |
 | [SPATIAL.md](SPATIAL.md) | The three-room benchmark, camera aiming, capture pricing, image alignment |
 | [NAVIGATION_2D.md](NAVIGATION_2D.md) | The original 2D world, its policies, training and tuner |
 | [HARDWARE.md](HARDWARE.md) | Proposed path from recorded RealSense D455 data to a ground robot |
@@ -140,14 +156,17 @@ src/argos_sensing/spatial/
   building.py                 twelve-room building, people, lights, faults
   tracker.py, particles.py    Kalman filter, and the many-guesses filter
   pilot.py                    where to drive, where to look, when to capture
-  stress.py, recovery.py      the two building benchmarks
+  stress.py, recovery.py      the first two building benchmarks
+  unmapped.py                 the third: furniture the map lacks
   diagnose.py                 why runs fail
 results/                      every published number, chart and animation
-tests/                        77 tests
+scripts/                      the checks to run before a push
+tests/
 ```
 
 ## Status
 
 Everything here is simulation. The beacons are ideal markers with known
-positions, the floor plan is exact, and the fault strengths are choices, not
-measurements. The next open question is furniture that is not on the map.
+positions, walls and doors are exactly where the floor plan says, and the fault
+strengths are choices, not measurements. The robot finds unmapped furniture by
+touching it. The next open question is whether its range camera can see it first.

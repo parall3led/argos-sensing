@@ -1,9 +1,9 @@
 """Tune schedules on validation maps, then freeze and evaluate on unseen maps."""
-import argparse
 import json
-from pathlib import Path
+from multiprocessing import Pool
 import numpy as np
 
+from . import options
 from .world import Room, BUDGET, LIMIT
 from .change import Pricer, view_shift
 
@@ -104,10 +104,14 @@ def score(rows):
                           + .004*r["information"] for r in rows]))
 
 
-def tune():
+def priced(seed, name, params):
+    return rollout(seed, name, params, price=True)
+
+
+def tune(pool):
     rng = np.random.default_rng(2026)
     def evaluate(name, params, seeds):
-        return score([rollout(i, name, params) for i in seeds])
+        return score(pool.starmap(rollout, [(i, name, params) for i in seeds]))
     # Population search over a linear request policy. No pose labels as features.
     mean, spread = np.zeros(6), np.ones(6)
     candidates = []
@@ -142,12 +146,10 @@ def summarize(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/spatial"))
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    params = tune()
-    rows = {k: [rollout(i, k, p, price=True) for i in range(100, 132)] for k, p in params.items()}
+    args = options.parser(__doc__, "results/spatial").parse_args()
+    with Pool(args.workers) as pool:
+        params = tune(pool)
+        rows = {k: pool.starmap(priced, [(i, k, p) for i in range(100, 132)]) for k, p in params.items()}
     summary = {k: summarize(v) for k, v in rows.items()}
     (args.out/"experiment.json").write_text(json.dumps(
         dict(params=params, summary=summary, trials=rows), indent=2)+"\n")

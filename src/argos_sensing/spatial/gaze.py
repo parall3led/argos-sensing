@@ -1,10 +1,11 @@
 """Choose where to look from the estimated pose and the known beacon map."""
 from functools import partial
 import json
-from pathlib import Path
+from multiprocessing import Pool
 
 import numpy as np
 
+from . import options
 from .world import HEIGHT, FOV
 from .experiment import rollout, summarize
 
@@ -28,19 +29,19 @@ def run(seed, weights):
     return rollout(seed, "fixed", 12, gaze=gaze)
 
 
-def fit():
+def fit(pool):
     rng = np.random.default_rng(43)
     candidates = rng.normal(size=(16, 4))
     # Prefer arrival, then low drift. All schedules request at steps 0, 12, ...
     def loss(w):
-        rows = [run(seed, w) for seed in range(8)]
+        rows = pool.starmap(run, [(seed, w) for seed in range(8)])
         return np.mean([r["rmse"] + 2*(1-r["success"]) for r in rows])
     return min(candidates, key=loss).tolist()
 
 
-def benchmark():
-    weights = fit()
-    rows = {name: [run(seed, w) for seed in range(200, 264)]
+def benchmark(pool):
+    weights = fit(pool)
+    rows = {name: pool.starmap(run, [(seed, w) for seed in range(200, 264)])
             for name, w in [("nearest", None), ("learned", weights)]}
     summary = {}
     for name, trials in rows.items():
@@ -54,8 +55,8 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    out = Path("results/gaze")
-    out.mkdir(exist_ok=True, parents=True)
-    result = benchmark()
-    (out/"scores.json").write_text(json.dumps(result, indent=2)+"\n")
+    args = options.parser(__doc__, "results/gaze").parse_args()
+    with Pool(args.workers) as pool:
+        result = benchmark(pool)
+    (args.out/"scores.json").write_text(json.dumps(result, indent=2)+"\n")
     print(result["summary"], result["paired_bootstrap95"])

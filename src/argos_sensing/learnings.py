@@ -1,14 +1,12 @@
-"""Auto-analyzer + durable cross-run log writer.
+"""Auto-analyzer: flags notable events in a run's metrics and episode log.
 
-Two layers (same pattern as primordia-ecosystem):
-  - Per-run `observations.md`: flags notable events found in metrics/events.
-  - `results/learnings.md`: append-only log with a dated section per run.
+`report.py` runs it and writes what it finds to `observations.md` in the run
+directory. `results/learnings.md`, the log across runs, is written by hand.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-import datetime as _dt
 import csv
 import json
 
@@ -136,33 +134,3 @@ def write_run_observations(obs: RunObservations, run_dir: Path) -> Path:
     lines.extend(f"- {item}" for item in obs.notable)
     path.write_text("\n".join(lines) + "\n")
     return path
-
-
-def append_to_learnings(obs: RunObservations, learnings_path: Path) -> None:
-    header = (
-        "# Argos Sensing — Learnings Log\n"
-        "\n"
-        "Append-only log. Each run adds a dated section with what the metrics\n"
-        "showed and any notable events the analyzer flagged. Hand-written\n"
-        "insights can be added by editing a run's section directly.\n"
-        "\n"
-    )
-    if not learnings_path.exists():
-        learnings_path.parent.mkdir(parents=True, exist_ok=True)
-        learnings_path.write_text(header)
-    stamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    section = [
-        f"## {stamp} — {obs.run_id} ({obs.policy})",
-        "",
-        f"- Seed: `{obs.seed}` · Steps: {obs.steps} · Episodes: {obs.episodes_done}",
-        f"- Success rate (final): {obs.final_success:.3f} · "
-        f"Mean return (final): {obs.final_return:.3f}",
-        f"- Mean sensing rate: {obs.final_sensing_rate:.3f} · "
-        f"Mean senses/ep: {obs.mean_senses_per_ep:.2f}",
-        "",
-        "**Notable:**",
-    ]
-    section.extend(f"- {item}" for item in obs.notable)
-    section.append("")
-    with learnings_path.open("a") as fh:
-        fh.write("\n".join(section) + "\n")

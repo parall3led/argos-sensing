@@ -97,10 +97,12 @@ From the repository root:
 PYTHONPATH=src python3 -m argos_sensing.train \
     --policy reinforce --steps 6000 --batch 64 --run-id local_trial
 
-# Evaluate all four conditions and regenerate the figures
+# Evaluate all four conditions, then draw the figures and write the report
 PYTHONPATH=src python3 -m argos_sensing.evaluate --run-dir results/runs/local_trial --episodes 100 --seed 42
 PYTHONPATH=src python3 -m argos_sensing.comparison results/runs/local_trial
+PYTHONPATH=src python3 -m argos_sensing.visualize results/runs/local_trial
 PYTHONPATH=src python3 -m argos_sensing.replay results/runs/local_trial
+PYTHONPATH=src python3 -m argos_sensing.report results/runs/local_trial
 ```
 
 ## Interactive tuner (local GUI)
@@ -113,33 +115,34 @@ Opens a matplotlib window with:
 
 - Live world render: agent, goal, landmarks, belief ellipse, star when a
   sense fires.
-- Rolling episode-return plot.
-- Sliders for `odom std`, `landmark std`, `sense budget`, `sense cost`.
-- Policy selector (fixed-rate / uncertainty-threshold / REINFORCE checkpoint).
-- Pause / Resume / Reset.
+- Rolling success and sensing rates over the last 400 episodes.
+- Sliders for odometry noise, sensor noise, bias and drop probability, sensing
+  budget and the uncertainty threshold. Noise sliders apply from the next episode.
+- Policy selector (fixed-rate / uncertainty-threshold).
+- Pause / Resume / Reset, also on `space` and `r`.
 
 Needs an interactive matplotlib backend (TkAgg or similar). GitHub only
 renders the baked `replay.gif`; the tuner is for local play.
 
 ## Artifacts written per run
 
-Written to `results/runs/<run_id>/`:
+Written to `results/runs/<run_id>/`, each by the command named:
 
-| File | Contents |
-|---|---|
-| `metrics.csv` | per-snapshot time series: mean error, belief error, sensing rate, success rate, return, steps/sec |
-| `events.jsonl` | one line per episode end with success, final distance, senses used, return |
-| `replay.npz` | sampled worlds + beliefs for the replay GIF |
-| `policy.npz` | REINFORCE checkpoint (reusable in evaluate/GUI) |
-| `curves.png` | 4-panel summary: return, success, sensing rate, belief error |
-| `replay.gif` | animated world, path, belief ellipse, sense events |
-| `eval.json` / `eval.csv` | held-out five-profile comparison table |
-| `REPORT.md` | self-contained findings report (embeds figures) |
-| `config.json` | full config dump for reproducibility |
+| File | Command | Contents |
+|---|---|---|
+| `metrics.csv` | `train` | per-snapshot time series: mean error, belief error, sensing rate, success rate, return, steps/sec |
+| `events.jsonl` | `train` | one line per episode end with success, final distance, senses used, return |
+| `replay.npz` | `train` | sampled worlds + beliefs for the replay GIF |
+| `policy.npz` | `train` | REINFORCE checkpoint (reusable in `evaluate`) |
+| `config.json` | `train` | full config dump for reproducibility |
+| `eval.json` / `eval.csv` | `evaluate` | held-out five-profile comparison table |
+| `comparison.png` | `comparison` | success and readings used, by policy and profile |
+| `curves.png` | `visualize` | 4-panel summary: return, success, sensing rate, belief error |
+| `replay.gif` | `replay` | animated world, path, belief ellipse, sense events |
+| `observations.md` | `report` | events the auto-analyzer flagged (divergence, budget exhausted, etc.) |
+| `REPORT.md` | `report` | self-contained findings report (embeds figures) |
 
-Plus `results/learnings.md` is appended at every run — durable cross-run log
-with the auto-analyzer's flagged events (divergence, high sensing without
-success, etc.).
+`results/learnings.md` is the log across runs. It is written by hand.
 
 ## Design choices that matter
 
@@ -169,12 +172,11 @@ success, etc.).
 
 ```
 src/argos_sensing/
-  env.py          vectorized 2D nav world; reward; auto-reset
-  sensors.py      landmark observation model (noise + bias) + EKF update step
+  env.py          vectorized 2D nav world; landmark readings; reward; auto-reset
   belief.py       EKF belief tracker (batched)
   policies.py     BasePolicy + FixedRate + UncertaintyThreshold + REINFORCE
   events.py       JSONL event sink + summary
-  learnings.py    analyzer + markdown log writers
+  learnings.py    auto-analyzer, run by report.py
   train.py        CLI: batched rollout, CSV/JSONL logging, checkpoint
   evaluate.py     CLI: held-out noise-profile comparison table
   visualize.py    CLI: curves PNG
@@ -184,8 +186,8 @@ src/argos_sensing/
 configs/
   default.yaml    reference config (dataclass defaults are source of truth)
 results/
-  learnings.md    durable append-only cross-run log
+  learnings.md    cross-run log, written by hand
   runs/<run_id>/  per-run artifacts
 tests/
-  test_env.py     smoke tests
+  test_env.py, test_fairness.py, test_comparison.py, test_terminal_reward.py, test_windows.py
 ```
