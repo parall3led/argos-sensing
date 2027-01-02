@@ -5,8 +5,11 @@ field. The robot carries a copy of it. `Building` is the simulated truth: the
 robot's real pose, the lights, slippery floors, people and sensor faults. It
 hands the robot `Packet`s and nothing else.
 """
+from bisect import bisect_right
+from copy import copy
 from dataclasses import dataclass, field
 from functools import lru_cache
+from math import hypot
 import mujoco as mj
 import numpy as np
 
@@ -47,6 +50,7 @@ class Conditions:
     mismatch: float = 0.  # chance that a detection carries a nearby beacon's ID
     delay: int = 0        # decisions between a capture and its result
     slip: float = 0.      # share of rooms with a slippery floor
+    unmapped: int = 0     # pieces of furniture that the robot's floor plan lacks
 
 
 CONDITIONS = {
@@ -134,14 +138,29 @@ class Layout:
         self.boxes = np.vstack([self.walls, self.furniture]) if len(self.furniture) else self.walls
         self.tall = np.r_[np.full(len(self.walls), True), self.heights*2 > EYE]
         self.beacons = self._mount(rng)
-        # Cells near a wall cost more, which centres the route in doorways.
-        # Cells inside one cost a lot but stay finite, so an estimate that has
-        # drifted into a wall still has a way out.
+        self._open(self._gaps(self.boxes))
+
+    @staticmethod
+    def _gaps(boxes):
+        """Distance from the centre of every route cell to the nearest box."""
         n = np.ceil(SIZE/GRID).astype(int)
-        centres = (np.stack(np.meshgrid(*map(np.arange, n), indexing="ij"), -1)+.5)*GRID
-        gap = clearance(centres, self.boxes)
-        self.cost = np.where(gap < RADIUS+.05, 500., 1 + 6*np.maximum(.7-gap, 0))
+        return clearance((np.stack(np.meshgrid(*map(np.arange, n), indexing="ij"), -1)+.5)*GRID, boxes)
+
+    def _open(self, gaps):
+        """Plan the route to the goal. Cells near a wall cost more, which
+        centres it in doorways. Cells inside one cost a lot but stay finite, so
+        an estimate that has drifted into a wall still has a way out."""
+        self.gaps = gaps
+        self.cost = np.where(gaps < RADIUS+.05, 500., 1 + 6*np.maximum(.7-gaps, 0))
         _, self.follow = self.route(self.goal)
+        self.ways = {}                 # the next stretch of route from each cell, once asked for
+
+    def around(self, boxes):
+        """This floor plan with the route led around more boxes. Walls, sight
+        lines and beacons stay as they were."""
+        plan = copy(self)
+        plan._open(np.minimum(self.gaps, self._gaps(np.asarray(boxes, float))))
+        return plan
 
     def _wall_spot(self, rng, c, r, depth):
         """A point `depth` in from a random wall of room (c, r), and that wall's axis."""
@@ -217,6 +236,20 @@ class Layout:
             i = i + SHIFTS[follow[tuple(i)]]
         return np.array(out)
 
+    def ahead(self, p, cells=11):
+        """The next stretch of route from p as points, the door nearest to it,
+        and how close the two come. The same for every p in a cell."""
+        i = self.cell(p)
+        if i not in self.ways:
+            way = [np.array(i)]
+            while len(way) < cells and self.follow[tuple(way[-1])] < len(SHIFTS):
+                way.append(way[-1] + SHIFTS[self.follow[tuple(way[-1])]])
+            points = (np.array(way)+.5)*GRID
+            gaps = np.linalg.norm(points[:, None] - self.doors[None, :, :2], axis=-1).min(axis=0)
+            door = int(np.argmin(gaps))
+            self.ways[i] = points, door, float(gaps[door])
+        return self.ways[i]
+
     def sees(self, p, targets):
         """Which targets have a clear line from p, by the floor plan alone."""
         p, d = np.asarray(p, float), targets[:, None, :2] - p
@@ -229,21 +262,58 @@ class Layout:
         return ~((enter < leave) & (leave > 0) & (enter < 1)).any(-1)
 
 
-layout_for = lru_cache(maxsize=64)(Layout)
+# Benchmarks go over the same maps once per policy, so keep them all. A smaller
+# cache than the number of maps would miss every time.
+layout_for = lru_cache(maxsize=256)(Layout)
 
 
-@lru_cache(maxsize=64)
-def crowd(seed, count):
+@lru_cache(maxsize=1024)
+def strangers(seed, count):
+    """Furniture that someone has moved in since the floor plan was drawn, as
+    boxes and half heights. It stands at least 0.7 m from everything else and
+    clear of the doors, so there is always a way past."""
+    plan, rng = layout_for(seed), np.random.default_rng([int(seed), 37])
+    out, heights = np.zeros((0, 4)), []
+    for _ in range(200):
+        if len(out) == count:
+            break
+        half, p = rng.uniform(.15, .3, 2), rng.uniform(.8, SIZE-.8)
+        height = rng.choice([.22, .37, .9])
+        nearby = np.vstack([plan.boxes, out])
+        gap = np.abs(nearby[:, :2]-p) - nearby[:, 2:] - half
+        if np.linalg.norm(np.maximum(gap, 0), axis=1).min() < .7:
+            continue
+        if np.linalg.norm(np.vstack([plan.doors[:, :2], plan.start, plan.goal])-p, axis=1).min() < 1.2:
+            continue
+        out = np.vstack([out, [*p, *half]])
+        heights.append(height)
+    return out, np.array(heights)
+
+
+@lru_cache(maxsize=1024)
+def crowd(seed, count, unmapped=0):
     """Walking routes: each person goes back and forth between two rooms."""
     plan, rng = layout_for(seed), np.random.default_rng([int(seed), 23])
+    if count and unmapped:             # people see what the floor plan lacks
+        plan = plan.around(strangers(seed, unmapped)[0])
     out = []
     for _ in range(count):
         a, b = rng.choice(COLS*ROWS, 2, replace=False)
         ends = [(np.array([i % COLS, i // COLS])+.5)*CELL + rng.uniform(-.8, .8, 2) for i in (a, b)]
         way = plan.path(ends[0], plan.route(ends[1])[1])
         length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))]
-        out.append((way, length, rng.uniform(.5, 1.1), rng.uniform(0, length[-1])))
+        # Plain lists: looking up one point at a time is quicker than in arrays.
+        out.append((way.T.tolist(), length.tolist(), rng.uniform(.5, 1.1), rng.uniform(0, length[-1])))
     return out
+
+
+def along(s, way, length):
+    """The point `s` metres along a walking route."""
+    i = bisect_right(length, s) - 1
+    if i >= len(length)-1:
+        return [c[-1] for c in way]
+    gap, rest = length[i+1]-length[i], s-length[i]
+    return [(c[i+1]-c[i])/gap*rest + c[i] for c in way]
 
 
 class Building:
@@ -272,7 +342,8 @@ class Building:
         swap = wrong.random((LIMIT, n)) < conditions.mismatch
         pick = near[np.arange(n), wrong.integers(0, near.shape[1], (LIMIT, n))]
         self.reported = np.where(swap, pick, np.arange(n))
-        self.crowd = [list(p) + [1, 0] for p in crowd(seed, conditions.people)]
+        self.strangers, self.stranger_heights = strangers(seed, conditions.unmapped)
+        self.crowd = [list(p) + [1, 0] for p in crowd(seed, conditions.people, conditions.unmapped)]
         self._compile()
         self.pan = 0.                       # relative to the body
         self.t, self.left, self.travel = 0, BUDGET, 0.
@@ -286,6 +357,8 @@ class Building:
             parts.append(f'<geom type="box" pos="{x} {y} {z}" size="{w} {h} {z}"/>')
         for x, y, z in plan.beacons:
             parts.append(f'<geom type="sphere" size="{BEACON}" pos="{x} {y} {z}" contype="0" conaffinity="0"/>')
+        for (x, y, w, h), z in zip(self.strangers, self.stranger_heights):
+            parts.append(f'<geom type="box" pos="{x} {y} {z}" size="{w} {h} {z}"/>')
         for _ in self.crowd:
             parts.append('<body mocap="true" pos="0 0 -5"><geom type="cylinder" size=".22 .85"/></body>')
         heading = self._opening()
@@ -299,7 +372,8 @@ class Building:
         self.data.qpos[:] = [*plan.start, heading]
         self.body = mj.mj_name2id(self.model, mj.mjtObj.mjOBJ_BODY, "robot")
         self.first = 1 + len(plan.boxes)                  # first beacon geom
-        self.first_person = self.first + len(plan.beacons)
+        self.first_stranger = self.first + len(plan.beacons)
+        self.first_person = self.first_stranger + len(self.strangers)
         self._walk(0.)
         mj.mj_forward(self.model, self.data)
 
@@ -331,23 +405,21 @@ class Building:
 
     def _walk(self, dt):
         """People stop for the robot and turn back after waiting two seconds."""
-        me = self.data.qpos[:2]
+        x, y = map(float, self.data.qpos[:2])
         for i, person in enumerate(self.crowd):
             way, length, pace, s, sign, wait = person
-            place = lambda s: np.array([np.interp(s, length, way[:, k]) for k in (0, 1)])
-            here = place(s)
-            ahead = place(np.clip(s + sign*(pace*dt+.1), 0, length[-1]))
-            near = np.linalg.norm(here-me)
-            if near < .9 and np.linalg.norm(ahead-me) < near:
+            far = lambda s: hypot(*(a-b for a, b in zip(along(s, way, length), (x, y))))
+            near = far(s)
+            if near < .9 and far(min(max(s + sign*(pace*dt+.1), 0.), length[-1])) < near:
                 wait += 1
                 if wait > 8:
                     sign, wait = -sign, 0
             else:
                 s, wait = s + sign*pace*dt, 0
                 if not 0 < s < length[-1]:
-                    s, sign = np.clip(s, 0, length[-1]), -sign
+                    s, sign = min(max(s, 0.), length[-1]), -sign
             person[3:] = [s, sign, wait]
-            self.data.mocap_pos[i] = [*place(s), .85]
+            self.data.mocap_pos[i] = [*along(s, way, length), .85]
 
     def _proximity(self):
         """The nearest person within 1.5 m as (range, bearing), and whether they

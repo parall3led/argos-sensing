@@ -42,6 +42,7 @@ class Particles:
         self.pans, self.t = [0.], 0
         self.gap = self._gap(self.s)
         self.share = 1.                           # weight on the most likely place
+        self.explained = 1.                       # weight on guesses a wall or furniture explains the last bump for
 
     def _gap(self, s):
         i = np.clip((s[:, :2]/CELL).astype(int), 0, np.array(self.map.shape)-1)
@@ -68,7 +69,9 @@ class Particles:
             new[stuck, :2], gap[stuck] = s[stuck, :2], self.gap[stuck]
             near = packet.person is not None and packet.person[0] < .6
             if packet.rolled and not near:        # a person may be what it touched
-                self.w = self.w*np.where(np.minimum(gap, self.gap) < RADIUS+.07, 1., .1)
+                touching = np.minimum(gap, self.gap) < RADIUS+.07
+                self.explained = float(self.w @ touching)
+                self.w = self.w*np.where(touching, 1., .1)
         else:
             self.w = self.w*np.where(gap < RADIUS-.05, .05, 1.)
         self.s, self.gap = new, gap

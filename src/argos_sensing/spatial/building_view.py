@@ -4,12 +4,11 @@ Rendered pixels never reach the pilot. Pricing watches a run without changing
 it: frames are rendered along the true path at a fixed rate and priced as in
 `change`, with the last image moved by the robot's own estimate.
 """
-import argparse
 from multiprocessing import Pool
-from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import options
 from .building import CONDITIONS, room_of
 from .change import HEIGHT, WIDTH, Ingest, MotionIngest, degrade
 from .pilot import Policy
@@ -30,7 +29,8 @@ def shoot(world, width=320, height=192):
     rgb[wall & (xyz[:, 2] < .14)] = [43, 62, 90]
     rgb[wall & (abs(xyz[:, 2]-1.25) < .04)] = [81, 216, 201]
     rgb[(ids >= walls) & (ids < world.first)] = [150, 132, 118]
-    rgb[(ids >= world.first) & (ids < world.first_person)] = [255, 165, 58]
+    rgb[(ids >= world.first) & (ids < world.first_stranger)] = [255, 165, 58]
+    rgb[(ids >= world.first_stranger) & (ids < world.first_person)] = [205, 120, 215]
     rgb[ids >= world.first_person] = [226, 122, 150]
     shade = (.86 + normals @ [.16, -.12, .23]) / (1+.08*depths)
     # Exposure rises to 33 ms in the dark, which recovers part of the brightness.
@@ -59,11 +59,9 @@ def price(job):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/building"))
-    args = parser.parse_args()
+    args = options.parser(__doc__, "results/building").parse_args()
     maps, result = range(2000, 2016), {}
-    with Pool(2) as pool:
+    with Pool(args.workers) as pool:
         for condition in CONDITIONS:
             for every in (1, 2, 4, 8):
                 rows = pool.map(price, [(s, condition, every) for s in maps])

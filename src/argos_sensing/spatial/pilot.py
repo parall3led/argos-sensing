@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from math import erfc, sqrt
 import numpy as np
 
-from .building import (BEARING_STD, BUDGET, COLS, DOOR, DT, FOV, GRID, PAN_RATE, RADIUS, REACH, ROWS,
-                       SHIFTS, SPEED, SPIN, detect_chance, range_std, room_of)
+from .building import (BEARING_STD, BUDGET, COLS, DOOR, DT, FOV, PAN_RATE, RADIUS, REACH, ROWS,
+                       SPEED, SPIN, detect_chance, range_std, room_of)
 from .particles import Particles
 from .tracker import Tracker, Trust, wrap
 
@@ -34,6 +34,15 @@ class Policy:
     feel: bool = False           # after a bump, try again to one side
     look: bool = False           # when stuck, stop and look where it would help (needs `walls`)
     reserve: int = 0             # captures kept back for that
+    # For a floor plan that is out of date. Off by default as well.
+    rear: bool = False           # a bump while backing up is behind: stop backing up
+    confirm: float = 0.          # at the goal, look around until this share of the guesses agrees (needs `walls`)
+    mend: float = 0.             # put what it touches on its map, unless this share of the guesses
+                                 # was next to something already there (needs `walls`)
+
+    def __post_init__(self):
+        if (self.look or self.confirm or self.mend) and not self.walls:
+            raise ValueError("look, confirm and mend need the particle filter: set walls=True")
 
 
 class Pilot:
@@ -48,39 +57,53 @@ class Pilot:
         self.reverse = self.waited = self.holds = 0
         self.place = self.person = None
         self.particles = Particles(layout, self.tracker.x, self.tracker.p) if policy.walls else None
+        self.way, self.found = layout, []      # the floor plan it steers by, and what it has added to it
         self.doubted = self.resets = 0
         self.sweep, self.looked, self.looks, self.looking = [], -99, 0, False
+        self.checks = 0              # looks around taken at the goal
         self.tries, self.free = 0, 0   # bumps in a row, decisions driven since the last
+        self.backed, self.behind = 0, False    # decisions spent backing up, something touched behind
         self.done = False
 
     # ---------- looking ----------
 
-    def outlook(self, spin=0.):
-        """Beacons that should be in reach, their bearings, and the information
-        each would add about position and heading if captured."""
+    def _in_reach(self):
+        """Beacons that should be in reach of the estimate: their numbers and
+        ranges, and how each sighting would bear on position and heading."""
         x, plan = self.tracker.x, self.map
         d = plan.beacons[:, :2] - x[:2]
         r = np.maximum(np.hypot(*d.T), .1)
         ids = np.flatnonzero(r < REACH)
         ids = ids[plan.sees(x[:2], plan.beacons[ids])] if len(ids) else ids
         d, r = d[ids], r[ids]
+        radial = np.stack([-d[:, 0]/r, -d[:, 1]/r, 0*r], axis=1)
+        across = np.stack([d[:, 1]/r**2, -d[:, 0]/r**2, -np.ones(len(r))], axis=1)
+        outer = lambda h: h[:, :, None]*h[:, None]
+        return ids, r, np.arctan2(d[:, 1], d[:, 0]) - x[2], outer(radial), outer(across), range_std(r)**2
+
+    def outlook(self, spin=0., reach=None):
+        """Beacons that should be in reach, their bearings, and the information
+        each would add about position and heading if captured."""
+        ids, r, bearings, radial, across, spread = self._in_reach() if reach is None else reach
         chance = detect_chance(r, spin)
         if self.policy.adapt:
             chance = chance*(self.seen/(self.seen+self.missed))[self.rooms[ids]]
-        radial = np.stack([-d[:, 0]/r, -d[:, 1]/r, 0*r], axis=1)
-        across = np.stack([d[:, 1]/r**2, -d[:, 0]/r**2, -np.ones(len(r))], axis=1)
-        outer = lambda h, w: np.einsum("ni,nj,n->nij", h, h, w)
-        added = outer(radial, chance/range_std(r)**2) + outer(across, chance/np.full(len(r), BEARING_STD**2))
-        return ids, np.arctan2(d[:, 1], d[:, 0]) - x[2], added
+        added = radial*(chance/spread)[:, None, None] + across*(chance/BEARING_STD**2)[:, None, None]
+        return ids, bearings, added
 
-    def gain(self, bearings, added, pans):
-        """Expected drop in log uncertainty (nats) from a capture at each pan."""
+    def _prior(self):
+        """Information the estimate already has, and its log determinant."""
         prior = np.linalg.inv(self.tracker.p[:3, :3])
+        return prior, np.linalg.slogdet(prior)[1]
+
+    def gain(self, bearings, added, pans, prior=None):
+        """Expected drop in log uncertainty (nats) from a capture at each pan."""
+        prior, before = self._prior() if prior is None else prior
         inside = np.abs(wrap(bearings[None] - np.asarray(pans)[:, None])) < FOV/2
         after = prior + np.einsum("pn,nij->pij", inside.astype(float), added)
-        return .5*(np.linalg.slogdet(after)[1] - np.linalg.slogdet(prior)[1])
+        return .5*(np.linalg.slogdet(after)[1] - before)
 
-    def _aim(self, bearings, added):
+    def _aim(self, bearings, added, prior=None):
         """Pan that the camera should turn to."""
         if self.policy.aim == "nearest":
             d = self.map.beacons[:, :2] - self.tracker.x[:2]
@@ -90,17 +113,14 @@ class Pilot:
             return 0.
         # Turning costs time and blurs the image, so prefer nearby headings.
         turns = np.abs(wrap(bearings - self.pan))
-        return float(bearings[np.argmax(self.gain(bearings, added, bearings) - .3*turns)])
+        return float(bearings[np.argmax(self.gain(bearings, added, bearings, prior) - .3*turns)])
 
     # ---------- driving ----------
 
     def _steer(self):
         """Pure pursuit down the route field from the estimated position."""
-        x, i = self.tracker.x, np.array(self.map.cell(self.tracker.x[:2]))
-        way = [i]
-        while len(way) < 11 and self.map.follow[tuple(way[-1])] < len(SHIFTS):
-            way.append(way[-1] + SHIFTS[self.map.follow[tuple(way[-1])]])
-        points = (np.array(way)+.5)*GRID
+        x = self.tracker.x
+        points, door, gap = self.way.ahead(x[:2])
         carrot = self.map.goal if len(points) < 5 else points[4]
         if self.policy.feel and self.tries > 1:
             # Feel for the opening: a little to one side, then the other, then
@@ -118,9 +138,7 @@ class Pilot:
                 error = bearing + room*(1 if wrap(error-bearing) > 0 else -1)
         near = np.linalg.norm(self.map.goal - x[:2])
         speed = min(SPEED, near/DT)*max(0., np.cos(error))**2 if abs(error) < 1. else 0.
-        gaps = np.linalg.norm(points[:, None] - self.map.doors[None, :, :2], axis=-1).min(axis=0)
-        door = int(np.argmin(gaps))
-        return speed, float(np.clip(.6*error/DT, -SPIN, SPIN)), near, door if gaps[door] < .3 else None
+        return speed, float(np.clip(.6*error/DT, -SPIN, SPIN)), near, door if gap < .3 else None
 
     def _risk(self, near, door):
         """Chance that the next move goes wrong because the estimate is off,
@@ -204,17 +222,25 @@ class Pilot:
                 return self._sweep()
             self.looking, self.tries = False, 0
         speed, spin, near, door = self._steer()
+        if self.policy.confirm and near < .3 and self.left and not self.reverse and self.checks < 3 and \
+                self.particles.support(self.map.goal, .6) < self.policy.confirm:
+            self.checks += 1
+            self.sweep = self._plan_sweep()
+            self.looking = bool(self.sweep)
+            if self.looking:
+                return self._sweep()
         risk, place = self._risk(near, door)
         if place != self.place:
             self.place, self.waited = place, 0
-        ids, bearings, added = self.outlook()
-        aim = self._aim(bearings, added)
+        reach, prior = self._in_reach(), self._prior()
+        ids, bearings, added = self.outlook(0., reach)
+        aim = self._aim(bearings, added, prior)
         turn = float(np.clip(wrap(aim-self.pan), -PAN_RATE, PAN_RATE))
         if self.reverse:
             self.reverse -= 1
             speed, spin = -.35, 0.
         # Stop only if looking can help and there is budget to look with.
-        best = self.gain(bearings, added, [aim])[0] if len(ids) else 0.
+        best = self.gain(bearings, added, [aim], prior)[0] if len(ids) else 0.
         useful = self.left > self.policy.reserve and best > .3
         hold = (self.policy.pause is not None and risk > self.policy.pause and self.waited < PATIENCE
                 and (useful or self.asked) and not self.reverse)
@@ -224,8 +250,8 @@ class Pilot:
             self.holds += 1
         elif near < .3:
             self.done = True         # the robot believes it has arrived
-        ids, bearings, added = self.outlook(spin + turn/DT)
-        gain = self.gain(bearings, added, [self.pan+turn])[0] if len(ids) else 0.
+        ids, bearings, added = self.outlook(spin + turn/DT, reach)
+        gain = self.gain(bearings, added, [self.pan+turn], prior)[0] if len(ids) else 0.
         request = self._request(gain, door)
         if hold and useful and not self.asked and gain > .7*best:
             request = True           # on target and no longer blurred
@@ -244,7 +270,10 @@ class Pilot:
         self.tracker.predict(packet, self.pan)
         self.person = packet.person
         self.free += packet.rolled > .1
-        if packet.bump and not packet.blocked and not self.reverse:
+        bump = packet.bump and not packet.blocked
+        if self.policy.rear:
+            bump = self._in_front(bump, packet.rolled)
+        if bump and not self.reverse:
             self.reverse = 3 + (min(self.tries//2, 3) if self.policy.feel else 0)
             self.tries, self.free = self.tries+1, 0
         elif self.free > 8:
@@ -262,7 +291,38 @@ class Pilot:
                 self.since = 0
         if self.particles:
             self._second_opinion(packet)
+            if self.policy.mend and bump and packet.rolled > 0:
+                self._mend(packet)
         return used
+
+    def _mend(self, packet):
+        """Something was touched where the floor plan shows open floor. Put a
+        30 cm square just ahead of where the robot thinks it is, and go round.
+        Anything larger is found one touch at a time."""
+        x = self.tracker.x
+        ahead = x[:2] + (RADIUS+.12)*np.array([np.cos(x[2]), np.sin(x[2])])
+        if packet.person and packet.person[0] < .6 or self.particles.explained > self.policy.mend:
+            return                   # a person, or a wall it knows about
+        if np.linalg.norm(self.map.doors[:, :2]-ahead, axis=1).min() < .6:
+            return                   # more likely the door frame, and it must not block the door
+        self.found.append([*ahead, .15, .15])
+        self.way = self.map.around(self.found)
+        self.tries = 0
+
+    def _in_front(self, bump, rolled):
+        """Is this contact something in the way ahead? The bumper does not say
+        where it was touched, but the robot knows which way it was driving."""
+        if rolled < -.02:
+            self.backed += 1
+            # The first decision starts out still touching what is in front.
+            if bump and self.backed > 1:
+                self.reverse, self.behind = 0, True
+            return False
+        self.backed = 0
+        if rolled < .02:
+            return False             # turning on the spot: nothing new
+        leaving, self.behind = self.behind, False
+        return bump and not leaving  # pulling away from what was behind
 
     def _second_opinion(self, packet):
         """Drop the filter's estimate once the particles have left it."""
@@ -278,5 +338,7 @@ class Pilot:
             best, spread, share = cloud.best()
             if share > .25:
                 self.tracker.restart(best, spread)
+                # What it added was placed from the estimate it just gave up.
+                self.way, self.found = self.map, []
                 self.doubted = 0
                 self.resets += 1
