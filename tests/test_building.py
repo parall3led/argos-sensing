@@ -174,6 +174,17 @@ def test_gate_drops_one_wrong_match_and_a_run_of_them_widens_the_estimate():
     assert np.linalg.norm(tracker.x[:2]-[1., 0.]) < .1
 
 
+def test_a_filter_told_not_to_learn_never_does():
+    # Self-doubt used to widen the wheel scale too, which let it learn again.
+    learned = []
+    def record(world, pilot, action, packet, used):
+        learned.append((pilot.tracker.doubts, *pilot.tracker.x[3:]))
+    for seed in (2000, 2001, 2002, 2003):
+        rollout(seed, "slip", Policy("fixed", 12, trust=Trust(learn=False)), record)
+    doubts, bias, scale = np.array(learned).T
+    assert doubts.max() > 0 and not bias.any() and not scale.any()
+
+
 # ---------- the pilot sees packets, never the building ----------
 
 def test_pilot_has_no_route_to_the_truth():

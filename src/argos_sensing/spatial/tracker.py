@@ -116,7 +116,8 @@ class Tracker:
             # One wrong match is the camera's fault. A run of them is ours.
             # Two or more sightings in one image can check each other, so keep
             # widening until they fit. A lone one may itself be the wrong match.
-            wider = start[1] + np.diag([0, 0, 0, 0, SCALE_STD])**2
+            # Without learning, the wheel scale has to stay out of it.
+            wider = start[1] + np.diag([0, 0, 0, 0, SCALE_STD*self.trust.learn])**2
             for _ in range(6 if len(detections) > 1 else 1):
                 wider = wider*4
                 x, p, used = self._fuse(start[0], wider, pan, detections, beacons)
