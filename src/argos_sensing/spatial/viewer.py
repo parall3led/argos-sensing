@@ -14,6 +14,10 @@ class Viewer:
         self.message = "Ready"
         self.fig, self.ax = plt.subplots(figsize=(10, 7), facecolor="#0e1c2c")
         self.fig.subplots_adjust(left=.03, right=.97, bottom=.16, top=.9)
+        # Matplotlib has shortcuts of its own. S would open a save dialog.
+        manager = self.fig.canvas.manager
+        if manager and manager.key_press_handler_id is not None:
+            self.fig.canvas.mpl_disconnect(manager.key_press_handler_id)
         self.fig.canvas.mpl_connect("key_press_event", self.key)
         self.fig.text(.5, .09, "W/S drive    A/D strafe    ←/→ pan    Space capture    V range view",
                       color="white", ha="center")
