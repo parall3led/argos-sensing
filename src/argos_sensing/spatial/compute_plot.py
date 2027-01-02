@@ -1,9 +1,10 @@
 """Chart the compute needed for a given tracking error under each capture price."""
 import json
-from pathlib import Path
 
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+
+from . import options
 
 BG, WHITE, MUTED, GRID = "#0e1c2c", "#eef6ff", "#a9bbd0", "#22364c"
 SERIES = [("flat", "requests", "One frame per capture", "#d6883c", "o"),
@@ -60,4 +61,4 @@ def plot(folder):
 
 
 if __name__ == "__main__":
-    plot(Path("results/compute"))
+    plot(options.parser(__doc__, "results/compute", workers=False).parse_args().out)

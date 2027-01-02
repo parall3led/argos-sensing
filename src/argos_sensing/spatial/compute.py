@@ -11,12 +11,11 @@ image that has to be reprocessed (see `change`). Three prices are compared:
 
 Schedules are tuned on maps 40-47 and frozen for maps 100-131.
 """
-import argparse
 import json
-from pathlib import Path
+from multiprocessing import Pool
 import numpy as np
 
-from . import change
+from . import change, options
 from .experiment import rollout
 from .world import BUDGET
 
@@ -25,6 +24,19 @@ GRID = {"fixed": [1, 2, 3, 5, 8, 12],
         "threshold": [.02, .04, .08, .12, .2],
         "change": [.05, .1, .2, .35, .5, 1., 2.]}
 KEYS = ("success", "requests", "rmse", "steps", "compute", "compute_exact", "compute_motion")
+
+
+def job(seed, name, setting, budget):
+    return rollout(seed, name, setting, budget=budget)
+
+
+def charge(pixels):
+    """How many moved pixels charge a tile, in this process."""
+    change.MIN_PIXELS = pixels
+
+
+def runs(pool, name, setting, budget, seeds):
+    return pool.starmap(job, [(i, name, setting, budget) for i in seeds])
 
 
 def mean(rows, trials=False):
@@ -46,20 +58,20 @@ def spent(summary, pricing):
     return summary[{"flat": "requests", "deadband": "compute", "motion": "compute_motion"}[pricing]]
 
 
-def tune(pricing, frames=BUDGET, seeds=range(40, 48)):
+def tune(pool, pricing, frames=BUDGET, seeds=range(40, 48)):
     """Best setting per schedule family under a compute budget: every map
     reached, then lowest mean position error."""
     best = {}
     for name, choices in GRID.items():
         scored = []
         for p in choices:
-            s = mean([rollout(i, name, p, budget=(pricing, frames)) for i in seeds])
+            s = mean(runs(pool, name, p, (pricing, frames), seeds))
             scored.append((-s["success"], s["rmse"], p))
         best[name] = min(scored)[2]
     return best
 
 
-def learn(pricing, frames=BUDGET):
+def learn(pool, pricing, frames=BUDGET):
     """Population search over the benchmark's linear request rule, scored
     under a compute budget. Same search as the benchmark: ten candidates on
     four maps for four generations (maps 0-15), then the best of four
@@ -67,7 +79,7 @@ def learn(pricing, frames=BUDGET):
     rng = np.random.default_rng(2026)
 
     def fitness(w, seeds):
-        s = mean([rollout(i, "learned", w, budget=(pricing, frames)) for i in seeds])
+        s = mean(runs(pool, "learned", w, (pricing, frames), seeds))
         return s["success"] - s["rmse"]
     centre, spread = np.zeros(6), np.ones(6)
     finalists = []
@@ -80,30 +92,29 @@ def learn(pricing, frames=BUDGET):
     return max(finalists, key=lambda w: fitness(w, range(40, 48)))
 
 
-def frontier(seeds):
+def frontier(pool, seeds):
     """Every setting with no limit on captures, priced all three ways."""
     return [dict(schedule=name, setting=p,
-                 **mean([rollout(i, name, p, budget=("flat", 10**6)) for i in seeds]))
+                 **mean(runs(pool, name, p, ("flat", 10**6), seeds)))
             for name, choices in GRID.items() for p in choices]
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/compute"))
+    parser = options.parser(__doc__, "results/compute")
     parser.add_argument("--min-pixels", type=int, default=change.MIN_PIXELS,
                         help="moved pixels needed to charge an 8x8 tile")
     args = parser.parse_args()
-    change.MIN_PIXELS = args.min_pixels
-    args.out.mkdir(parents=True, exist_ok=True)
     held_out = range(100, 132)
     budgeted = {}
-    for pricing in PRICINGS:
-        params = tune(pricing)
-        params["learned"] = learn(pricing)
-        budgeted[pricing] = {
-            name: dict(setting=p, **mean([rollout(i, name, p, budget=(pricing, BUDGET))
-                                           for i in held_out], trials=True))
-            for name, p in params.items()}
+    # Workers may start from a fresh import, so each is told the rule itself.
+    with Pool(args.workers, charge, (args.min_pixels,)) as pool:
+        for pricing in PRICINGS:
+            params = tune(pool, pricing)
+            params["learned"] = learn(pool, pricing)
+            budgeted[pricing] = {
+                name: dict(setting=p, **mean(runs(pool, name, p, (pricing, BUDGET), held_out), trials=True))
+                for name, p in params.items()}
+        unlimited = frontier(pool, held_out)
     best = {pricing: min(rows.values(), key=lambda r: (-r["success"], r["rmse"]))
             for pricing, rows in budgeted.items()}
     versus = {pricing: dict(
@@ -112,7 +123,7 @@ def main():
                                            best[pricing]["rmse_by_map"]))
         for pricing in PRICINGS[1:]}
     result = dict(budget_frames=BUDGET, min_pixels=args.min_pixels, maps=[held_out.start, held_out.stop-1],
-                  budgeted=budgeted, best_vs_flat=versus, frontier=frontier(held_out))
+                  budgeted=budgeted, best_vs_flat=versus, frontier=unlimited)
     (args.out/"compute.json").write_text(json.dumps(result, indent=2)+"\n")
     for pricing, rows in budgeted.items():
         for name, r in rows.items():

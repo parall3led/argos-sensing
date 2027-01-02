@@ -5,12 +5,11 @@ Here the same reprojection also corrects the position estimate (`change.align`)
 before the beacon update. Runs use the 14-frame motion-priced budget from
 `compute`. The temperature is chosen on maps 40-47 and frozen for 100-131.
 """
-import argparse
 import json
 from multiprocessing import Pool
-from pathlib import Path
 import numpy as np
 
+from . import options
 from .compute import paired_interval
 from .experiment import rollout
 from .world import BUDGET
@@ -32,10 +31,8 @@ def summary(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/compute"))
-    args = parser.parse_args()
-    with Pool(2) as pool:
+    args = options.parser(__doc__, "results/compute").parse_args()
+    with Pool(args.workers) as pool:
         tuning = {t: summary(pool.map(run, [(i, "fixed", 1, t) for i in range(40, 48)]))["rmse"]
                   for t in TEMPERATURES}
         temperature = min(tuning, key=tuning.get)

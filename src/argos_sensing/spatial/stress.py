@@ -4,14 +4,13 @@ Runs the building benchmark: seven conditions, five capture schedules and an
 ablation of the onboard abilities. Settings are tuned on maps 1000-1023 with
 every fault on, then frozen for maps 2000-2095.
 """
-import argparse
 import json
 import re
 from dataclasses import replace
 from multiprocessing import Pool
-from pathlib import Path
 import numpy as np
 
+from . import options
 from .building import BUDGET, CONDITIONS, LIMIT, Building
 from .compute import paired_interval
 from .pilot import FEATURES, Pilot, Policy
@@ -137,11 +136,7 @@ def compare(base, rows, key="arrived"):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("results/building"))
-    parser.add_argument("--workers", type=int, default=2)
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+    args = options.parser(__doc__, "results/building").parse_args()
     with Pool(args.workers) as pool:
         settings, log = tune(pool)
         policies = {"never": Policy("never", pause=None), **{k: Policy(k, v) for k, v in settings.items()}}

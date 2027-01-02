@@ -1,9 +1,10 @@
 """Render paired gaze results from the repository root."""
 import json
-from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
+
+from . import options
 
 
 def plot(folder):
@@ -36,4 +37,4 @@ def plot(folder):
 
 
 if __name__ == "__main__":
-    plot(Path("results/gaze"))
+    plot(options.parser(__doc__, "results/gaze", workers=False).parse_args().out)
